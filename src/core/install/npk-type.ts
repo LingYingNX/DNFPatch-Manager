@@ -41,6 +41,7 @@ export type NpkPatchKind = "image" | "sound" | "video";
  * 任何读取失败、结构损坏或条目数异常都回落为 "image"，
  * 与既有安装行为保持一致，不阻塞安装。
  */
+/** 按格式与内容分类补丁类型；读取失败一律回落为 image。 */
 export async function classifyPatch(filePath: string): Promise<NpkPatchKind> {
   if (isVideoPatchPath(filePath)) return "video";
   try {
@@ -49,9 +50,6 @@ export async function classifyPatch(filePath: string): Promise<NpkPatchKind> {
     return "image";
   }
 }
-
-/** 旧名保留：语义已扩展为「按格式与内容分类」，调用方应逐步迁移到 classifyPatch。 */
-export const classifyNpk = classifyPatch;
 
 async function withFileHandle(filePath: string): Promise<NpkPatchKind> {
   const handle = await open(filePath, "r");

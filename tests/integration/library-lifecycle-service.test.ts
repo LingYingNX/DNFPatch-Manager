@@ -180,6 +180,99 @@ describe("library lifecycle service", () => {
     ).toEqual(["分类B\\coat.npk", "分类B\\sword.npk"]);
   });
 
+  it("moves an enabled virtual group and relocates its installation records", async () => {
+    const { paths, gameRoot } = await createLifecycleFixture();
+    await Promise.all([
+      writeFile(join(paths.libraryRoot, "分类A", "coat.npk"), "coat"),
+      writeFile(join(paths.libraryRoot, "分类A", "sword.npk"), "sword"),
+    ]);
+    const groupId = "0552babf-49b5-4390-96a7-1846a0c1e9f8";
+    const groups = createVirtualGroupService({
+      dataRoot: paths.dataRoot,
+      libraryRoot: paths.libraryRoot,
+      createId: () => groupId,
+    });
+    const created = await groups.create({
+      categoryRelativePath: "分类A",
+      memberRelativePaths: ["分类A\\coat.npk", "分类A\\sword.npk"],
+      name: "套装",
+    });
+    if (!created.ok) throw new Error("Expected virtual group creation to succeed");
+    const install = createInstallService({ ...paths, gameRoot, groups });
+    await install.enable({ kind: "group", groupId });
+    const lifecycle = createLibraryLifecycleService({
+      groups,
+      libraryRoot: paths.libraryRoot,
+      install,
+      recycle: createRecycleService({ ...paths, groups }),
+    });
+
+    const result = await lifecycle.moveMany({
+      items: [{ kind: "group", groupId }],
+      targetDirectoryRelativePath: "分类B",
+    });
+
+    expect(result).toEqual({ ok: true, value: { relativePaths: [groupId] } });
+    expect(await readFile(join(paths.libraryRoot, "分类B", "coat.npk"), "utf8")).toBe("coat");
+    expect(await readFile(join(paths.libraryRoot, "分类B", "sword.npk"), "utf8")).toBe("sword");
+    const state = JSON.parse(
+      await readFile(join(paths.dataRoot, "installation-state.json"), "utf8"),
+    );
+    expect(
+      state.records.map((record: { sourceRelativePath: string }) => record.sourceRelativePath),
+    ).toEqual(["分类B\\coat.npk", "分类B\\sword.npk"]);
+    expect(await install.disable({ kind: "group", groupId })).toEqual({
+      ok: true,
+      value: { removedCount: 2 },
+    });
+    await expect(access(join(gameRoot, "coat.npk"))).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(access(join(gameRoot, "sword.npk"))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("renames an enabled virtual group without touching its installation records", async () => {
+    const { paths, gameRoot } = await createLifecycleFixture();
+    await Promise.all([
+      writeFile(join(paths.libraryRoot, "分类A", "coat.npk"), "coat"),
+      writeFile(join(paths.libraryRoot, "分类A", "sword.npk"), "sword"),
+    ]);
+    const groupId = "0552babf-49b5-4390-96a7-1846a0c1e9f8";
+    const groups = createVirtualGroupService({
+      dataRoot: paths.dataRoot,
+      libraryRoot: paths.libraryRoot,
+      createId: () => groupId,
+    });
+    const created = await groups.create({
+      categoryRelativePath: "分类A",
+      memberRelativePaths: ["分类A\\coat.npk", "分类A\\sword.npk"],
+      name: "套装",
+    });
+    if (!created.ok) throw new Error("Expected virtual group creation to succeed");
+    const install = createInstallService({ ...paths, gameRoot, groups });
+    await install.enable({ kind: "group", groupId });
+    const lifecycle = createLibraryLifecycleService({
+      groups,
+      libraryRoot: paths.libraryRoot,
+      install,
+      recycle: createRecycleService({ ...paths, groups }),
+    });
+    const statePath = join(paths.dataRoot, "installation-state.json");
+    const beforeState = await readFile(statePath);
+
+    const result = await lifecycle.move({
+      kind: "group",
+      groupId,
+      targetDirectoryRelativePath: "分类A",
+      newName: "新套装",
+    });
+
+    expect(result).toEqual({ ok: true, value: { relativePath: groupId } });
+    expect(await readFile(statePath)).toEqual(beforeState);
+    await expect(groups.get(groupId)).resolves.toMatchObject({
+      ok: true,
+      value: { name: "新套装", categoryRelativePath: "分类A" },
+    });
+  });
+
   it("restores library, game and state when a batch move transaction fails", async () => {
     // Given: two enabled patches and one transaction that fails after all file moves.
     const { paths, gameRoot } = await createLifecycleFixture();

@@ -37,7 +37,7 @@ async function createFixture() {
 }
 
 describe("library commands", () => {
-  it("creates and dissolves a virtual group without moving its NPK files", async () => {
+  it("creates a virtual group without moving its NPK files", async () => {
     const { category, groups, paths } = await createFixture();
     const commands = createLibraryCommands({ groups });
 
@@ -55,15 +55,5 @@ describe("library commands", () => {
     await expect(readFile(join(category, "a.npk"), "utf8")).resolves.toBe("a");
     await expect(readFile(join(category, "b.npk"), "utf8")).resolves.toBe("b");
     await expect(access(join(category, "Bundle"))).rejects.toMatchObject({ code: "ENOENT" });
-
-    const dissolved = await commands.dissolveGroup({ groupId });
-
-    expect(dissolved).toEqual({ ok: true, value: { id: groupId } });
-    await expect(groups.list()).resolves.toEqual({
-      ok: true,
-      value: { formatVersion: 1, groups: [] },
-    });
-    await expect(readFile(join(category, "a.npk"), "utf8")).resolves.toBe("a");
-    await expect(readFile(join(category, "b.npk"), "utf8")).resolves.toBe("b");
   });
 });

@@ -340,6 +340,20 @@ describe("appearance settings", () => {
     expect(document.documentElement.style.getPropertyValue("--wallpaper-opacity")).toBe("0.62");
   });
 
+  it("coalesces rapid slider changes into one persisted update", async () => {
+    const api = createFakeApi(WORKSPACE_SNAPSHOT);
+    const update = vi.fn(api.updateAppearance);
+    render(<App api={{ ...api, updateAppearance: update }} />);
+    fireEvent.click(await screen.findByRole("button", { name: "调整外观" }));
+
+    const slider = screen.getByRole("slider", { name: /透明度/u });
+    fireEvent.change(slider, { target: { value: "60" } });
+    fireEvent.change(slider, { target: { value: "70" } });
+
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+    expect(update).toHaveBeenLastCalledWith(expect.objectContaining({ opacity: 70 }));
+  });
+
   it("applies temperature and position controls to persisted values and CSS variables", async () => {
     const api = createFakeApi(WORKSPACE_SNAPSHOT);
     const update = vi.fn(api.updateAppearance);

@@ -202,6 +202,35 @@ describe("install service", () => {
     });
   });
 
+  it("adds only the missing members when a group is partially enabled", async () => {
+    const { paths, gameRoot } = await createInstallFixture();
+    await Promise.all([
+      writeFile(join(paths.libraryRoot, "分类A", "a.npk"), "a"),
+      writeFile(join(paths.libraryRoot, "分类A", "b.npk"), "b"),
+    ]);
+    const groups = createVirtualGroupService({
+      dataRoot: paths.dataRoot,
+      libraryRoot: paths.libraryRoot,
+      createId: () => "0552babf-49b5-4390-96a7-1846a0c1e9f8",
+    });
+    const created = await groups.create({
+      categoryRelativePath: "分类A",
+      memberRelativePaths: ["分类A\\a.npk", "分类A\\b.npk"],
+      name: "套装",
+    });
+    if (!created.ok) throw new Error("Expected virtual group creation to succeed");
+    const service = createInstallService({ ...paths, gameRoot, groups });
+    await service.enable({ kind: "patch", relativePath: "分类A\\a.npk" });
+
+    const enabled = await service.enable({ kind: "group", groupId: created.value.id });
+    const enabledAgain = await service.enable({ kind: "group", groupId: created.value.id });
+
+    expect(enabled).toEqual({ ok: true, value: { installedCount: 1 } });
+    expect(enabledAgain).toEqual({ ok: true, value: { installedCount: 0 } });
+    expect(await readFile(join(gameRoot, "a.npk"), "utf8")).toBe("a");
+    expect(await readFile(join(gameRoot, "b.npk"), "utf8")).toBe("b");
+  });
+
   it("skips missing virtual group members and rejects an empty group source", async () => {
     // Given: a virtual group whose second member disappears after creation.
     const { paths, gameRoot } = await createInstallFixture();

@@ -125,7 +125,7 @@ describe("category commands", () => {
 
     fireEvent.keyDown(category, { key: "Delete" });
 
-    await waitFor(() => expect(request).toEqual({ relativePath: "分类A", confirmed: true }));
+    await waitFor(() => expect(request).toEqual({ relativePath: "分类A", confirmed: false }));
     expect(screen.queryByRole("dialog", { name: "删除分类" })).not.toBeInTheDocument();
   });
 
@@ -140,7 +140,12 @@ describe("category commands", () => {
       }),
       deleteCategory: async (input) => {
         request = input;
-        return { ok: true, value: { relativePath: input.relativePath } };
+        return input.confirmed
+          ? { ok: true, value: { relativePath: input.relativePath } }
+          : {
+              ok: false,
+              error: { code: "CATEGORY_NOT_EMPTY", message: "分类不为空，无法删除" },
+            };
       },
     };
     render(<App api={api} />);
@@ -151,8 +156,8 @@ describe("category commands", () => {
     fireEvent.keyDown(category, { key: "Delete" });
 
     const dialog = await screen.findByRole("dialog", { name: "警告" });
-    expect(dialog).toHaveTextContent("当前目录下还有补丁文件，是否确认删除");
-    expect(request).toBeUndefined();
+    expect(dialog).toHaveTextContent("不为空，删除后其中的文件无法恢复");
+    await waitFor(() => expect(request).toEqual({ relativePath: "分类A", confirmed: false }));
     fireEvent.click(within(dialog).getByRole("button", { name: "确认删除" }));
     await waitFor(() => expect(request).toEqual({ relativePath: "分类A", confirmed: true }));
   });
@@ -171,7 +176,7 @@ describe("category commands", () => {
     fireEvent.contextMenu(category, { clientX: 20, clientY: 20 });
     fireEvent.click(screen.getByRole("menuitem", { name: "删除文件夹" }));
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
-    await waitFor(() => expect(request).toEqual({ relativePath: "分类A", confirmed: true }));
+    await waitFor(() => expect(request).toEqual({ relativePath: "分类A", confirmed: false }));
   });
 
   it("renames the folder targeted by the context menu", async () => {
@@ -283,7 +288,12 @@ describe("category commands", () => {
       }),
       deleteCategory: async (input) => {
         request = input;
-        return { ok: true, value: { relativePath: input.relativePath } };
+        return input.confirmed
+          ? { ok: true, value: { relativePath: input.relativePath } }
+          : {
+              ok: false,
+              error: { code: "CATEGORY_NOT_EMPTY", message: "分类不为空，无法删除" },
+            };
       },
     };
     render(<App api={api} />);
@@ -292,8 +302,8 @@ describe("category commands", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "删除文件夹" }));
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     const dialog = await screen.findByRole("dialog", { name: "警告" });
-    expect(dialog).toHaveTextContent("当前目录下还有补丁文件，是否确认删除");
-    expect(request).toBeUndefined();
+    expect(dialog).toHaveTextContent("不为空，删除后其中的文件无法恢复");
+    await waitFor(() => expect(request).toEqual({ relativePath: "分类A", confirmed: false }));
   });
 
   it("opens the folder menu and changes its style", async () => {

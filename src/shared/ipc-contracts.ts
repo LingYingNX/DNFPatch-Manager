@@ -64,7 +64,7 @@ export const RenameCategoryRequestSchema = z.object({
 });
 export const DeleteCategoryRequestSchema = z.object({
   relativePath: ItemRelativePathSchema,
-  confirmed: z.literal(true),
+  confirmed: z.boolean(),
 });
 export const MoveCategoryRequestSchema = z
   .object({

@@ -1,8 +1,9 @@
-import { copyFile, lstat, rm } from "node:fs/promises";
+import { lstat, rm } from "node:fs/promises";
 import { win32 } from "node:path";
 import type { LibraryRoot } from "../../main/app-paths";
 import { isLibraryPatchPath } from "../../shared/library-patch-extensions";
 import { err, ok, type Result } from "../../shared/result";
+import { copyFileAtomic } from "../filesystem/copy-file-atomic";
 import {
   executeFileTransaction,
   type FileTransactionError,
@@ -86,7 +87,7 @@ export async function importPatches(
 
     const steps: FileTransactionStep[] = importCandidates.map(
       (candidate): FileTransactionStep => ({
-        apply: () => copyFile(candidate.sourcePath, candidate.targetPath),
+        apply: () => copyFileAtomic(candidate.sourcePath, candidate.targetPath),
         compensate: () => rm(candidate.targetPath, { force: true }),
       }),
     );

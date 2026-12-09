@@ -1,7 +1,7 @@
-import { COPYFILE_EXCL } from "node:constants";
-import { copyFile, rm } from "node:fs/promises";
+import { rm } from "node:fs/promises";
 import { win32 } from "node:path";
 import { err, ok, type Result } from "../../shared/result";
+import { copyFileAtomic } from "../filesystem/copy-file-atomic";
 import type { FileTransactionStep } from "../filesystem/file-transaction";
 import { hashFile } from "../filesystem/hash-file";
 import { pathExists } from "../filesystem/path-exists";
@@ -130,7 +130,7 @@ export async function prepareRelocateInstallations(
             apply: async () => {
               await assertInstallTargetBoundary(context.gameRoot, record.targetPath);
               await assertInstallTargetBoundary(context.gameRoot, nextRecord.targetPath);
-              await copyFile(record.targetPath, nextRecord.targetPath, COPYFILE_EXCL);
+              await copyFileAtomic(record.targetPath, nextRecord.targetPath);
             },
             compensate: async () => {
               await assertInstallTargetBoundary(context.gameRoot, nextRecord.targetPath);
@@ -148,7 +148,7 @@ export async function prepareRelocateInstallations(
             },
             compensate: async () => {
               await assertInstallTargetBoundary(context.gameRoot, record.targetPath);
-              await copyFile(nextRecord.targetPath, record.targetPath, COPYFILE_EXCL);
+              await copyFileAtomic(nextRecord.targetPath, record.targetPath);
             },
           }),
         ),

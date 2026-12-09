@@ -111,17 +111,20 @@ export async function registerIpc(
     assets: previewAssets,
     store: previewStore,
   });
-  const legacyMigration = await migrateLegacyGroups({
-    groups,
-    libraryRoot: paths.libraryRoot,
-    previews,
-  });
-  if (!legacyMigration.ok) {
-    console.error("Legacy patch-group migration failed", legacyMigration.error);
-  }
-  const patchPreviewMigration = await previews.migratePatchBindingsToLibrary(paths.libraryRoot);
-  if (!patchPreviewMigration.ok) {
-    console.error("Legacy patch preview migration failed", patchPreviewMigration.error);
+  // 只读恢复模式不得再迁移或改写用户文件。
+  if (!recoveryState.readOnly) {
+    const legacyMigration = await migrateLegacyGroups({
+      groups,
+      libraryRoot: paths.libraryRoot,
+      previews,
+    });
+    if (!legacyMigration.ok) {
+      console.error("Legacy patch-group migration failed", legacyMigration.error);
+    }
+    const patchPreviewMigration = await previews.migratePatchBindingsToLibrary(paths.libraryRoot);
+    if (!patchPreviewMigration.ok) {
+      console.error("Legacy patch preview migration failed", patchPreviewMigration.error);
+    }
   }
   const wallpaperAssets = createManagedImageAssets({
     assetsRoot: win32.join(paths.dataRoot, "wallpapers"),
@@ -142,9 +145,9 @@ export async function registerIpc(
   // 随 extraResources 打在 <应用根>\resources\tools\bink2nvenc，需把 resourcesPath
   // 一并作为搜索根（开发模式下该目录不存在，探测自然跳过）。
   const videoToolRoots = [win32.dirname(paths.libraryRoot), process.resourcesPath];
-  registerCategoryTransferIpc({ categoryOrder, categoryStyle, paths, videoToolRoots });
 
   // 手动复制进库的 .bk2 不经过导入 IPC，只在扫描后发现缺预览时后台补生成。
+  // 导入与扫描共用同一个串行调度器：转换器进程可能驻留，不允许两批并发。
   const videoPreviewScheduler = createVideoPreviewScheduler({
     libraryRoot: paths.libraryRoot,
     searchRoots: videoToolRoots,
@@ -156,6 +159,12 @@ export async function registerIpc(
         });
       }
     },
+  });
+  registerCategoryTransferIpc({
+    categoryOrder,
+    categoryStyle,
+    paths,
+    enqueueVideoPreviews: (relativePaths) => videoPreviewScheduler.schedule(relativePaths),
   });
   registerCategoryStyleIpc(categoryStyle);
 
@@ -327,7 +336,7 @@ export async function registerIpc(
     }),
   );
 
-  registerMoveIpc({ getInstallService, mutationMutex, paths, previews, recycle });
+  registerMoveIpc({ getInstallService, groups, mutationMutex, paths, previews, recycle });
 
   register(IPC_CHANNELS.recycleItem, RecycleRequestSchema, (request) =>
     mutationMutex.runExclusive(async () => {
@@ -379,8 +388,8 @@ export async function registerIpc(
     mutationMutex.runExclusive(async () => toApiResult(await recycle.deleteMany(request))),
   );
 
-  register(IPC_CHANNELS.emptyRecycle, EmptyRecycleRequestSchema, async (request) =>
-    toApiResult(await recycle.empty(request)),
+  register(IPC_CHANNELS.emptyRecycle, EmptyRecycleRequestSchema, (request) =>
+    mutationMutex.runExclusive(async () => toApiResult(await recycle.empty(request))),
   );
 
   ipcMain.removeHandler(IPC_CHANNELS.listRecycle);

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { defaultAppearanceSettings } from "../../core/state/schemas";
 import type {
   AppearanceBundleDto,
@@ -13,6 +13,7 @@ const EMPTY_WALLPAPER: AppearanceBundleDto["wallpaper"] = {
   activeSlot: null,
 };
 const MINIMUM_WALLPAPER_CONTRAST_PERCENT = 50;
+const APPEARANCE_PERSIST_DELAY_MS = 250;
 // 壁纸可平移的外扩量（容器百分比）。左右 2 倍、上下 6 倍于原 24% 参数。
 // 必须与 toolbar.css 中 .app-shell::before 的 inset 保持一致：
 // position 走到 0/100 时位移正好顶到外扩边界，外扩量小于该值就会露出底色。
@@ -32,6 +33,9 @@ export function useAppearance(
   const [appearance, setAppearance] = useState<AppearanceSettingsDto>(defaultAppearanceSettings());
   const [wallpaper, setWallpaper] = useState(EMPTY_WALLPAPER);
   const [busy, setBusy] = useState(false);
+  const pendingAppearanceRef = useRef<AppearanceSettingsDto | null>(null);
+  const persistedAppearanceRef = useRef<AppearanceSettingsDto>(appearance);
+  const persistTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -77,9 +81,42 @@ export function useAppearance(
   }, [appearance, wallpaper]);
 
   const applyBundle = useCallback((bundle: AppearanceBundleDto) => {
+    pendingAppearanceRef.current = null;
+    persistedAppearanceRef.current = bundle.appearance;
     setAppearance(bundle.appearance);
     setWallpaper(bundle.wallpaper);
   }, []);
+
+  const persistPending = useCallback(async (): Promise<void> => {
+    const pending = pendingAppearanceRef.current;
+    if (pending === null || client === undefined) return;
+    pendingAppearanceRef.current = null;
+    try {
+      const result = await client.updateAppearance(pending);
+      if (result.ok) {
+        persistedAppearanceRef.current = pending;
+        return;
+      }
+      if (pendingAppearanceRef.current === null) {
+        setAppearance(persistedAppearanceRef.current);
+      }
+      showNotice({ tone: "error", message: result.error.message });
+    } catch {
+      if (pendingAppearanceRef.current === null) {
+        setAppearance(persistedAppearanceRef.current);
+      }
+      showNotice({ tone: "error", message: "保存外观设置失败。" });
+    }
+  }, [client, showNotice]);
+
+  // 拖动滑杆会连续触发几十次更新：本地即时生效，磁盘写入按 250ms 合并。
+  useEffect(
+    () => () => {
+      if (persistTimerRef.current !== null) window.clearTimeout(persistTimerRef.current);
+      void persistPending();
+    },
+    [persistPending],
+  );
 
   useEffect(() => {
     if (client === undefined) return;
@@ -95,15 +132,15 @@ export function useAppearance(
     };
   }, [applyBundle, client, showNotice]);
 
-  const update = async (next: AppearanceSettingsDto): Promise<void> => {
+  const update = (next: AppearanceSettingsDto): void => {
     if (client === undefined) return;
-    const previous = appearance;
     setAppearance(next);
-    const result = await client.updateAppearance(next);
-    if (!result.ok) {
-      setAppearance(previous);
-      showNotice({ tone: "error", message: result.error.message });
-    }
+    pendingAppearanceRef.current = next;
+    if (persistTimerRef.current !== null) window.clearTimeout(persistTimerRef.current);
+    persistTimerRef.current = window.setTimeout(() => {
+      persistTimerRef.current = null;
+      void persistPending();
+    }, APPEARANCE_PERSIST_DELAY_MS);
   };
 
   const runWallpaper = async (

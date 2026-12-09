@@ -8,7 +8,6 @@ type CategoryDialogsProps = {
   readonly active: CategoryDialog;
   readonly categoryPath: string;
   readonly deleteCategory: () => Promise<boolean>;
-  readonly hasContents: boolean;
   readonly onClose: () => void;
   readonly renameCategory: (name: string) => Promise<boolean>;
 };
@@ -70,21 +69,13 @@ function NameDialog({
 function DeleteDialog({
   categoryPath,
   deleteCategory,
-  hasContents,
   onClose,
-}: Pick<
-  CategoryDialogsProps,
-  "categoryPath" | "deleteCategory" | "hasContents" | "onClose"
->): React.JSX.Element {
+}: Pick<CategoryDialogsProps, "categoryPath" | "deleteCategory" | "onClose">): React.JSX.Element {
   const [deleting, setDeleting] = useState(false);
   return (
     <Dialog onClose={onClose} title="警告">
       <div className="dialog-body">
-        <p>
-          {hasContents
-            ? "当前目录下还有补丁文件，是否确认删除"
-            : `确定删除空分类“${categoryName(categoryPath)}”？`}
-        </p>
+        <p>目录“{categoryName(categoryPath)}”不为空，删除后其中的文件无法恢复，是否确认删除？</p>
       </div>
       <div className="dialog-actions">
         <CommandButton onClick={onClose}>取消</CommandButton>
@@ -111,7 +102,6 @@ export function CategoryDialogs({
   active,
   categoryPath,
   deleteCategory,
-  hasContents,
   onClose,
   renameCategory,
 }: CategoryDialogsProps): React.JSX.Element | null {
@@ -127,12 +117,7 @@ export function CategoryDialogs({
   }
   if (active === "delete") {
     return (
-      <DeleteDialog
-        categoryPath={categoryPath}
-        deleteCategory={deleteCategory}
-        hasContents={hasContents}
-        onClose={onClose}
-      />
+      <DeleteDialog categoryPath={categoryPath} deleteCategory={deleteCategory} onClose={onClose} />
     );
   }
   return null;

@@ -71,7 +71,12 @@ export type PreviewService = {
   ) => Promise<Result<{ readonly steps: readonly FileTransactionStep[] }, StateStoreError>>;
   readonly prepareRemoveGroupBindingById: (
     groupId: string,
-  ) => Promise<Result<{ readonly steps: readonly FileTransactionStep[] }, StateStoreError>>;
+  ) => Promise<
+    Result<
+      { readonly steps: readonly FileTransactionStep[]; readonly cleanup: () => Promise<void> },
+      StateStoreError
+    >
+  >;
   readonly prepareRecycleMany: (
     entries: readonly {
       readonly id: string;
@@ -381,6 +386,13 @@ export function createPreviewService(options: PreviewServiceOptions): PreviewSer
     async prepareRemoveGroupBindingById(groupId) {
       const current = await readPreviewState(options.store);
       if (!current.ok) return current;
+      const removedBindings = current.value.bindings.filter(
+        (binding) =>
+          binding.state === "active" &&
+          binding.kind === "group" &&
+          "groupId" in binding &&
+          binding.groupId === groupId,
+      );
       const next: PreviewState = {
         ...current.value,
         bindings: current.value.bindings.filter(
@@ -400,7 +412,14 @@ export function createPreviewService(options: PreviewServiceOptions): PreviewSer
               },
             ]
           : [];
-      return ok({ steps });
+      return ok({
+        steps,
+        cleanup: async () => {
+          for (const binding of removedBindings) {
+            await options.assets.remove(binding.assetName);
+          }
+        },
+      });
     },
     async prepareRecycleMany(entries) {
       const current = await readPreviewState(options.store);

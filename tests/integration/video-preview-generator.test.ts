@@ -303,6 +303,58 @@ describe("generateVideoPreview", () => {
     );
   });
 
+  it("keeps an existing cover and only fills the missing playback file", async () => {
+    const { libraryRoot, category } = await createLibrary();
+    await Promise.all([
+      writeFile(
+        win32.join(category, "clip.bk2"),
+        buildBk2Bytes({ frameCount: 10, width: 320, height: 240, frameRate: 30 }),
+      ),
+      writeFile(win32.join(category, "clip.jpg"), "custom-cover"),
+    ]);
+
+    const invocations: ConverterInvocation[] = [];
+    const result = await generateVideoPreview({
+      libraryRoot,
+      relativePath: "88\\clip.bk2",
+      tools: { nvenc: "C:\\tools\\bink2nvenc.exe", radVideo: null, ffmpeg: null },
+      runner: writeRequestedArtifact(invocations),
+    });
+
+    expect(result).toEqual({ coverRelativePath: null, playbackRelativePath: "88\\clip.mp4" });
+    expect(invocations.map((invocation) => win32.basename(invocation.executable))).toEqual([
+      "bink2nvenc.exe",
+    ]);
+    await expect(readFile(win32.join(category, "clip.jpg"), "utf8")).resolves.toBe("custom-cover");
+  });
+
+  it("keeps an existing playback file and only fills the missing cover", async () => {
+    const { libraryRoot, category } = await createLibrary();
+    await Promise.all([
+      writeFile(
+        win32.join(category, "clip.bk2"),
+        buildBk2Bytes({ frameCount: 10, width: 320, height: 240, frameRate: 30 }),
+      ),
+      writeFile(win32.join(category, "clip.mp4"), "custom-playback"),
+    ]);
+
+    const invocations: ConverterInvocation[] = [];
+    const result = await generateVideoPreview({
+      libraryRoot,
+      relativePath: "88\\clip.bk2",
+      tools: { nvenc: null, radVideo: "C:\\RAD Gametools\\radvideo64.exe", ffmpeg: null },
+      runner: writeRequestedArtifact(invocations),
+    });
+
+    expect(result).toEqual({ coverRelativePath: "88\\clip.jpg", playbackRelativePath: null });
+    expect(invocations.map((invocation) => win32.basename(invocation.executable))).toEqual([
+      "radvideo64.exe",
+    ]);
+    await expect(readFile(win32.join(category, "clip.mp4"), "utf8")).resolves.toBe(
+      "custom-playback",
+    );
+  });
+
   it("produces both artifacts when every tool is available", async () => {
     const { libraryRoot, category } = await createLibrary();
     await writeFile(

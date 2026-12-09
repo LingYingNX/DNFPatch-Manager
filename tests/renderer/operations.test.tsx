@@ -784,6 +784,48 @@ describe("workspace operations", () => {
     );
   });
 
+  it("keeps a subgroup in its own category when renaming from the all view", async () => {
+    const baseGroup = WORKSPACE_SNAPSHOT.groups[0];
+    if (baseGroup === undefined) throw new Error("fixture is missing the group");
+    let moveRequest: Parameters<DnfApi["moveItem"]>[0] | undefined;
+    const api: DnfApi = {
+      ...createFakeApi({
+        ...WORKSPACE_SNAPSHOT,
+        groups: [
+          {
+            ...baseGroup,
+            categoryRelativePath: "分类A",
+            relativePath: "分类A",
+          },
+        ],
+      }),
+      moveItem: async (request) => {
+        moveRequest = request;
+        return { ok: true, value: { relativePath: "分类A\\新套装" } };
+      },
+    };
+    render(<App api={api} />);
+    await screen.findByText("套装");
+
+    fireEvent.keyDown(itemButton("套装"), { key: "F2" });
+    const renameInput = screen.getByRole("textbox", { name: "重命名 套装" });
+    fireEvent.change(renameInput, { target: { value: "新套装" } });
+    fireEvent.pointerDown(screen.getByRole("main", { name: "补丁工作区" }), {
+      button: 0,
+      clientX: 20,
+      clientY: 20,
+    });
+
+    await waitFor(() =>
+      expect(moveRequest).toEqual({
+        kind: "group",
+        groupId: "0552babf-49b5-4390-96a7-1846a0c1e9f8",
+        targetDirectoryRelativePath: "分类A",
+        newName: "新套装",
+      }),
+    );
+  });
+
   it("does not refresh or call single-item commands when an atomic batch move fails", async () => {
     let scanCount = 0;
     let singleMoveCount = 0;

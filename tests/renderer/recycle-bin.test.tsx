@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../src/renderer/App";
 import type { DnfApi, RecycleEntryDto } from "../../src/shared/ipc-contracts";
 import { createFakeApi, WORKSPACE_SNAPSHOT } from "./fake-api";
@@ -135,7 +135,31 @@ describe("recycle bin", () => {
     expect(screen.queryByRole("menu")).toBeNull();
   });
 
-  it("disables the clear button while the delete request is in flight", async () => {
+  it("asks for confirmation before emptying the recycle bin", async () => {
+    const emptyRecycle = vi.fn(async () => ({
+      ok: true as const,
+      value: { removedCount: 1 },
+    }));
+    const api: DnfApi = {
+      ...createFakeApi(WORKSPACE_SNAPSHOT),
+      listRecycle: async () => ({ ok: true, value: { items: [RECYCLED_COAT] } }),
+      emptyRecycle,
+    };
+    render(<App api={api} />);
+    await screen.findByText("coat.npk");
+    fireEvent.click(screen.getByRole("button", { name: "回收站" }));
+    await screen.findByText("分类A\\coat.npk");
+
+    fireEvent.click(screen.getByRole("button", { name: /清空回收站/ }));
+
+    const dialog = await screen.findByRole("dialog", { name: "清空回收站" });
+    expect(dialog).toHaveTextContent("永久删除，无法恢复");
+    expect(emptyRecycle).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "确认清空" }));
+    await waitFor(() => expect(emptyRecycle).toHaveBeenCalledWith({ confirmed: true }));
+  });
+
+  it("disables the clear confirmation while the empty request is in flight", async () => {
     let release: (() => void) | undefined;
     const api: DnfApi = {
       ...createFakeApi(WORKSPACE_SNAPSHOT),
@@ -143,11 +167,11 @@ describe("recycle bin", () => {
         ok: true,
         value: { items: [RECYCLED_COAT] },
       }),
-      deleteRecycleItems: async ({ ids }) => {
+      emptyRecycle: async () => {
         await new Promise<void>((resolve) => {
           release = resolve;
         });
-        return { ok: true, value: { deletedIds: [...ids] } };
+        return { ok: true, value: { removedCount: 1 } };
       },
     };
     render(<App api={api} />);
@@ -155,12 +179,16 @@ describe("recycle bin", () => {
     fireEvent.click(screen.getByRole("button", { name: "回收站" }));
     await screen.findByText("分类A\\coat.npk");
 
-    const clearButton = screen.getByRole("button", { name: /清空回收站/ });
-    fireEvent.click(clearButton);
+    fireEvent.click(screen.getByRole("button", { name: /清空回收站/ }));
+    const dialog = await screen.findByRole("dialog", { name: "清空回收站" });
+    const confirm = within(dialog).getByRole("button", { name: "确认清空" });
+    fireEvent.click(confirm);
 
-    await waitFor(() => expect(clearButton).toBeDisabled());
+    await waitFor(() => expect(confirm).toBeDisabled());
     release?.();
-    await waitFor(() => expect(clearButton).toBeEnabled());
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "清空回收站" })).not.toBeInTheDocument(),
+    );
   });
 
   it("keeps the range anchor after a box selection", async () => {

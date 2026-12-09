@@ -1,6 +1,7 @@
 import { win32 } from "node:path";
 import type { LibraryRoot } from "../../main/app-paths";
-import { ok, type Result } from "../../shared/result";
+import { pathKey } from "../../shared/path-key";
+import { err, ok, type Result } from "../../shared/result";
 import { executeFileTransaction } from "../filesystem/file-transaction";
 import type { VirtualGroupService, VirtualGroupServiceError } from "../groups/group-service";
 import type {
@@ -9,6 +10,7 @@ import type {
   InstallServiceError,
 } from "../install/install-service";
 import {
+  type MoveLibraryGroupRequest,
   type MoveLibraryItemError,
   type MoveLibraryPatchRequest,
   prepareMoveLibraryItem,
@@ -41,16 +43,26 @@ export type LibraryLifecycleError =
   | { readonly code: "GROUP_SERVICE_REQUIRED" }
   | { readonly code: "LIFECYCLE_ROLLBACK_FAILED" };
 
+type LibraryLifecycleMoveRequest =
+  | Omit<MoveLibraryPatchRequest, "libraryRoot">
+  | Omit<MoveLibraryGroupRequest, "libraryRoot">;
+
+type PatchRelocation = {
+  readonly kind: "patch";
+  readonly fromRelativePath: string;
+  readonly toRelativePath: string;
+};
+
 export interface LibraryLifecycleService {
   recycleMany(
     items: readonly RecycleItem[],
   ): Promise<Result<{ readonly entries: readonly RecycleEntry[] }, LibraryLifecycleError>>;
   moveMany(request: {
-    readonly items: readonly Extract<MoveLibraryItemsItem, { readonly kind: "patch" }>[];
+    readonly items: readonly MoveLibraryItemsItem[];
     readonly targetDirectoryRelativePath: string;
   }): Promise<Result<{ readonly relativePaths: readonly string[] }, LibraryLifecycleError>>;
   move(
-    request: Omit<MoveLibraryPatchRequest, "libraryRoot">,
+    request: LibraryLifecycleMoveRequest,
   ): Promise<Result<{ readonly relativePath: string }, LibraryLifecycleError>>;
   recycle(
     request: RecycleItem,
@@ -71,7 +83,7 @@ export async function dissolveGroupLifecycle(options: {
 
   const previewPlan = options.previews
     ? await options.previews.prepareRemoveGroupBindingById(options.groupId)
-    : ok({ steps: [] });
+    : ok({ steps: [], cleanup: async () => {} });
   if (!previewPlan.ok) return previewPlan;
 
   const executeTransaction = options.executeTransaction ?? executeFileTransaction;
@@ -79,7 +91,49 @@ export async function dissolveGroupLifecycle(options: {
     ...libraryPlan.value.steps,
     ...previewPlan.value.steps,
   ]);
-  return transaction.ok ? ok({ id: libraryPlan.value.id }) : transaction;
+  if (!transaction.ok) return transaction;
+  await previewPlan.value.cleanup();
+  return ok({ id: libraryPlan.value.id });
+}
+
+function relocationForMember(
+  memberRelativePath: string,
+  targetDirectoryRelativePath: string,
+): PatchRelocation {
+  return {
+    kind: "patch",
+    fromRelativePath: memberRelativePath,
+    toRelativePath: win32.join(targetDirectoryRelativePath, win32.basename(memberRelativePath)),
+  };
+}
+
+/**
+ * 把组展开成成员补丁的迁移记录：组的文件移动不会经过单补丁生命周期，
+ * 不展开就会留下指向旧库路径的安装记录。
+ */
+async function moveRelocations(
+  groups: VirtualGroupService | undefined,
+  items: readonly MoveLibraryItemsItem[],
+  targetDirectoryRelativePath: string,
+): Promise<Result<readonly PatchRelocation[], LibraryLifecycleError>> {
+  const relocations: PatchRelocation[] = [];
+  for (const item of items) {
+    if (item.kind === "patch") {
+      relocations.push(relocationForMember(item.sourceRelativePath, targetDirectoryRelativePath));
+      continue;
+    }
+    if (groups === undefined) return err({ code: "GROUP_SERVICE_REQUIRED" });
+    const group = await groups.get(item.groupId);
+    if (!group.ok) return group;
+    for (const memberRelativePath of group.value.memberRelativePaths) {
+      relocations.push(relocationForMember(memberRelativePath, targetDirectoryRelativePath));
+    }
+  }
+  return ok(
+    relocations.filter(
+      (relocation) => pathKey(relocation.fromRelativePath) !== pathKey(relocation.toRelativePath),
+    ),
+  );
 }
 
 export function createLibraryLifecycleService(
@@ -103,36 +157,26 @@ export function createLibraryLifecycleService(
       ]);
       if (!transaction.ok) return transaction;
       await disablePlan.value.cleanup();
+      await recyclePlan.value.cleanup();
       return { ok: true, value: { entries: recyclePlan.value.entries } };
     },
     async moveMany(request) {
-      const libraryPlan = await prepareMoveLibraryItems({
-        ...request,
-        libraryRoot: options.libraryRoot,
-      });
-      if (!libraryPlan.ok) return libraryPlan;
-      const installationPlan = await options.install.prepareRelocateMany(
-        request.items.map((item) => ({
-          kind: item.kind,
-          fromRelativePath: item.sourceRelativePath,
-          toRelativePath: win32.join(
-            request.targetDirectoryRelativePath,
-            win32.basename(item.sourceRelativePath),
-          ),
-        })),
+      const groupOverrides = options.groups === undefined ? {} : { groups: options.groups };
+      const libraryPlan = await prepareMoveLibraryItems(
+        { ...request, libraryRoot: options.libraryRoot },
+        groupOverrides,
       );
+      if (!libraryPlan.ok) return libraryPlan;
+      const relocations = await moveRelocations(
+        options.groups,
+        request.items,
+        request.targetDirectoryRelativePath,
+      );
+      if (!relocations.ok) return relocations;
+      const installationPlan = await options.install.prepareRelocateMany(relocations.value);
       if (!installationPlan.ok) return installationPlan;
       const previewPlan = options.previews
-        ? await options.previews.prepareMoveMany(
-            request.items.map((item) => ({
-              kind: item.kind,
-              fromRelativePath: item.sourceRelativePath,
-              toRelativePath: win32.join(
-                request.targetDirectoryRelativePath,
-                win32.basename(item.sourceRelativePath),
-              ),
-            })),
-          )
+        ? await options.previews.prepareMoveMany(relocations.value)
         : ok({ steps: [] });
       if (!previewPlan.ok) return previewPlan;
       const transaction = await executeTransaction([
@@ -145,27 +189,40 @@ export function createLibraryLifecycleService(
         : transaction;
     },
     async move(request) {
-      const libraryPlan = await prepareMoveLibraryItem({
-        ...request,
-        libraryRoot: options.libraryRoot,
-      });
+      if (request.kind === "group" && options.groups === undefined) {
+        return err({ code: "GROUP_SERVICE_REQUIRED" });
+      }
+      const groupOverrides = options.groups === undefined ? {} : { groups: options.groups };
+      const libraryPlan = await prepareMoveLibraryItem(
+        { ...request, libraryRoot: options.libraryRoot },
+        groupOverrides,
+      );
       if (!libraryPlan.ok) return libraryPlan;
-      const installationPlan = await options.install.prepareRelocateMany([
-        {
-          kind: request.kind,
-          fromRelativePath: request.sourceRelativePath,
-          toRelativePath: libraryPlan.value.relativePath,
-        },
-      ]);
+      let relocations: readonly PatchRelocation[];
+      if (request.kind === "patch") {
+        relocations =
+          pathKey(request.sourceRelativePath) === pathKey(libraryPlan.value.relativePath)
+            ? []
+            : [
+                {
+                  kind: "patch",
+                  fromRelativePath: request.sourceRelativePath,
+                  toRelativePath: libraryPlan.value.relativePath,
+                },
+              ];
+      } else {
+        const expanded = await moveRelocations(
+          options.groups,
+          [{ kind: "group", groupId: request.groupId }],
+          request.targetDirectoryRelativePath,
+        );
+        if (!expanded.ok) return expanded;
+        relocations = expanded.value;
+      }
+      const installationPlan = await options.install.prepareRelocateMany(relocations);
       if (!installationPlan.ok) return installationPlan;
       const previewPlan = options.previews
-        ? await options.previews.prepareMoveMany([
-            {
-              kind: request.kind,
-              fromRelativePath: request.sourceRelativePath,
-              toRelativePath: libraryPlan.value.relativePath,
-            },
-          ])
+        ? await options.previews.prepareMoveMany(relocations)
         : ok({ steps: [] });
       if (!previewPlan.ok) return previewPlan;
       const transaction = await executeTransaction([

@@ -3,10 +3,12 @@ import { useEffect, useMemo, useState } from "react";
 import type { RecycleEntryDto } from "../../shared/ipc-contracts";
 import type { SelectionModifiers } from "../workspace/useItemSelection";
 import { ContextMenu } from "./ContextMenu";
+import { Dialog } from "./Dialog";
 import { CommandButton } from "./primitives";
 
 type RecycleBinOperations = {
   readonly deleteRecycleItems: (entries: readonly RecycleEntryDto[]) => Promise<boolean>;
+  readonly emptyRecycle: () => Promise<boolean>;
   readonly restoreRecycleItems: (entries: readonly RecycleEntryDto[]) => Promise<boolean>;
 };
 
@@ -22,6 +24,7 @@ export function RecycleBinWorkspace({
   const [selectedIds, setSelectedIds] = useState<readonly string[]>([]);
   const [anchorId, setAnchorId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
   const [selectionBox, setSelectionBox] = useState<{
     readonly currentX: number;
     readonly currentY: number;
@@ -107,9 +110,17 @@ export function RecycleBinWorkspace({
     await deleteEntries(recycleEntries.filter((entry) => selectedIds.includes(entry.id)));
   };
 
-  const clearAll = async (): Promise<void> => {
-    setSelectedIds(recycleEntries.map((entry) => entry.id));
-    await deleteEntries(recycleEntries);
+  const confirmClearAll = async (): Promise<void> => {
+    setSubmitting(true);
+    try {
+      if (await operations.emptyRecycle()) {
+        setConfirmClear(false);
+        setSelectedIds([]);
+        setAnchorId(null);
+      }
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -117,9 +128,9 @@ export function RecycleBinWorkspace({
       <header className="workspace-heading">
         <div className="workspace-heading-actions">
           <CommandButton
-            disabled={submitting || recycleEntries.length === 0}
+            disabled={submitting || confirmClear || recycleEntries.length === 0}
             icon={<Trash2 size={15} />}
-            onClick={() => void clearAll()}
+            onClick={() => setConfirmClear(true)}
             variant="danger"
           >
             清空回收站
@@ -264,6 +275,29 @@ export function RecycleBinWorkspace({
           y={contextMenu.y}
         />
       )}
+      {confirmClear ? (
+        <Dialog
+          onClose={() => (submitting ? undefined : setConfirmClear(false))}
+          title="清空回收站"
+        >
+          <div className="dialog-body">
+            <p>回收站中的 {recycleEntries.length} 个项目将被永久删除，无法恢复。是否继续？</p>
+          </div>
+          <div className="dialog-actions">
+            <CommandButton disabled={submitting} onClick={() => setConfirmClear(false)}>
+              取消
+            </CommandButton>
+            <CommandButton
+              data-dialog-initial-focus
+              loading={submitting}
+              onClick={() => void confirmClearAll()}
+              variant="danger"
+            >
+              确认清空
+            </CommandButton>
+          </div>
+        </Dialog>
+      ) : null}
     </main>
   );
 }

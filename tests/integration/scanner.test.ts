@@ -158,7 +158,7 @@ describe("real library scanner", () => {
     });
   });
 
-  it("counts a virtual group as one item in its category tree", async () => {
+  it("counts a virtual group's live members in its category tree", async () => {
     const projectRoot = await mkdtemp(join(tmpdir(), "dnf-library-virtual-group-count-"));
     temporaryDirectories.push(projectRoot);
     const { dataRoot, libraryRoot } = resolveAppPaths({ mode: "development", projectRoot });
@@ -188,10 +188,12 @@ describe("real library scanner", () => {
       {
         name: "Buff",
         relativePath: "Buff",
-        patchCount: 1,
+        patchCount: 2,
         childCategories: [],
       },
     ]);
+    const direct = await scanCategory(libraryRoot, "Buff", { groups });
+    expect(direct.ok ? direct.value.patchCount : direct).toBe(2);
   });
 
   it("applies saved child order without hiding new or missing real directories", async () => {

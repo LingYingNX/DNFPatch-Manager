@@ -80,7 +80,6 @@ export function WorkspaceApp({ client }: WorkspaceAppProps): React.JSX.Element {
   });
   const [activeDialog, setActiveDialog] = useState<OperationDialog>(null);
   const [categoryDialog, setCategoryDialog] = useState<CategoryDialog>(null);
-  const [categoryDeleteHasContents, setCategoryDeleteHasContents] = useState(false);
   const [categoryDeletePath, setCategoryDeletePath] = useState("");
   const [presetDialog, setPresetDialog] = useState<PresetDialog>(null);
   const [operationBusy, setOperationBusy] = useState(false);
@@ -348,14 +347,12 @@ export function WorkspaceApp({ client }: WorkspaceAppProps): React.JSX.Element {
           client={client}
           navigation={navigation}
           onCreateCategoryAt={workspace.createCategoryAt}
-          onDeleteCategory={(relativePath, hasContents) => {
+          onDeleteCategory={(relativePath) => {
             setCategoryDeletePath(relativePath);
-            setCategoryDeleteHasContents(hasContents);
-            if (hasContents) {
-              setCategoryDialog("delete");
-            } else {
-              void workspace.deleteCategoryAt(relativePath);
-            }
+            // 先以未确认状态探测；目录里有任何内容（含预览图、子目录）时再弹确认。
+            void workspace.deleteCategoryAt(relativePath, false).then((outcome) => {
+              if (outcome === "needs-confirm") setCategoryDialog("delete");
+            });
           }}
           onAppearance={() => setAppearanceOpen(true)}
           onRecycleBin={() => {
@@ -400,8 +397,9 @@ export function WorkspaceApp({ client }: WorkspaceAppProps): React.JSX.Element {
       <CategoryDialogs
         active={categoryDialog}
         categoryPath={deletionTargetPath}
-        deleteCategory={() => workspace.deleteCategoryAt(deletionTargetPath)}
-        hasContents={categoryDeleteHasContents}
+        deleteCategory={async () =>
+          (await workspace.deleteCategoryAt(deletionTargetPath, true)) === "deleted"
+        }
         onClose={() => setCategoryDialog(null)}
         renameCategory={workspace.renameCategory}
       />

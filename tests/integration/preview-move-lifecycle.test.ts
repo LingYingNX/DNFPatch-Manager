@@ -226,6 +226,9 @@ describe("preview move lifecycle", () => {
         },
       ],
     });
+    await expect(
+      access(join(paths.dataRoot, "previews", `${previewId}.png`)),
+    ).rejects.toMatchObject({ code: "ENOENT" });
     expect(await previews.read()).toEqual({
       ok: true,
       value: {

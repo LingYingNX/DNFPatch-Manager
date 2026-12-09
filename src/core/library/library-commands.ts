@@ -24,10 +24,6 @@ export type CreateGroupResult = {
   readonly categoryRelativePath: string;
 };
 
-export type DissolveGroupRequest = {
-  readonly groupId: string;
-};
-
 export type LibraryCommandError =
   | LibraryPathError
   | VirtualGroupServiceError
@@ -35,9 +31,6 @@ export type LibraryCommandError =
 
 export interface LibraryCommands {
   createGroup(request: CreateGroupRequest): Promise<Result<CreateGroupResult, LibraryCommandError>>;
-  dissolveGroup(
-    request: DissolveGroupRequest,
-  ): Promise<Result<{ readonly id: string }, LibraryCommandError>>;
 }
 
 function createGroupsForLibrary(
@@ -62,19 +55,6 @@ export function createLibraryCommands(overrides: LibraryCommandOverrides = {}): 
       return created.ok
         ? ok({ id: created.value.id, categoryRelativePath: created.value.categoryRelativePath })
         : created;
-    },
-    async dissolveGroup(request) {
-      const dataRoot = overrides.dataRoot;
-      if (overrides.groups !== undefined) {
-        return overrides.groups.dissolve(request.groupId);
-      }
-      if (dataRoot === undefined) {
-        return err({ code: "GROUP_SERVICE_REQUIRED" });
-      }
-      return createVirtualGroupService({
-        dataRoot,
-        libraryRoot: "virtual-group-state-only" as LibraryRoot,
-      }).dissolve(request.groupId);
     },
   };
 }

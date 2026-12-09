@@ -49,6 +49,7 @@ pnpm build
 
 - IPC 请求必须先过 schema 校验，再触达文件系统。
 - 破坏性文件操作必须在解析后的绝对路径内，且遵守事务/回收站约束。
+- 对外部可见的文件写入（导入、安装、迁移、预览产物）必须走 `core/filesystem/copy-file-atomic.ts` 的 `copyFileAtomic`：先写同目录 staging 再 `rename`，避免崩溃时把截断文件暴露成正式补丁或游戏文件。
 - 不在渲染进程暴露文件系统路径或凭据。
 
 ## PR/commit checklist
@@ -75,7 +76,7 @@ pnpm build
 
 ## 视频补丁（BK2）
 
-`.bk2` 与 `.npk` 在库里同权，但**安装路由不同**：BK2 只能装到 `video`，NPK 按 `NpkPatchKind`（`image` / `sound` / `video`）分流到 `ImagePacks2` / `SoundPacks`。判定入口统一走 `classifyNpk`（`core/install/npk-type.ts`）。
+`.bk2` 与 `.npk` 在库里同权，但**安装路由不同**：BK2 只能装到 `video`，NPK 按 `NpkPatchKind`（`image` / `sound` / `video`）分流到 `ImagePacks2` / `SoundPacks`。判定入口统一走 `classifyPatch`（`core/install/npk-type.ts`）。
 
 - **拖入端与扫描端必须共用同一判定**：`isLibraryPatchPath` 是拖拽、导入、扫描、移动、分组、删除、重命名、回收、预设与安装源校验的唯一扩展名口径。任一环节另写 NPK-only 判断，就会出现“拖不进也扫不出”或“扫得出拖不进”的不对称（ERR-20261009-001）。
 - **预览只在拖入路径生成是错的**：手动复制进库的 BK2 也要在扫描时补齐封面/MP4，每个补丁每进程只尝试一次，生成完成后再通知渲染进程刷新（ERR-20261009-005）。

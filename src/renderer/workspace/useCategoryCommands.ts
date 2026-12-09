@@ -74,13 +74,17 @@ export function useCategoryCommands({
     return true;
   };
 
-  const deleteCategoryAt = async (relativePath: string): Promise<boolean> => {
-    if (client === undefined || relativePath === "") return false;
+  const deleteCategoryAt = async (
+    relativePath: string,
+    confirmed: boolean,
+  ): Promise<"deleted" | "needs-confirm" | "failed"> => {
+    if (client === undefined || relativePath === "") return "failed";
     try {
-      const result = await client.deleteCategory({ relativePath, confirmed: true });
+      const result = await client.deleteCategory({ relativePath, confirmed });
       if (!result.ok) {
+        if (!confirmed && result.error.code === "CATEGORY_NOT_EMPTY") return "needs-confirm";
         setNotice({ tone: "error", message: result.error.message });
-        return false;
+        return "failed";
       }
       if (isPathWithin(categoryPath, relativePath)) {
         const separatorIndex = Math.max(
@@ -90,10 +94,10 @@ export function useCategoryCommands({
         setCategoryPath(separatorIndex < 0 ? "" : relativePath.slice(0, separatorIndex));
       }
       await scanNavigation("");
-      return true;
+      return "deleted";
     } catch {
       setNotice({ tone: "error", message: "删除分类失败，补丁库未被修改。" });
-      return false;
+      return "failed";
     }
   };
 

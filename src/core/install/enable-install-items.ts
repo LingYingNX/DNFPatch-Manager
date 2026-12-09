@@ -1,7 +1,7 @@
-import { COPYFILE_EXCL } from "node:constants";
-import { copyFile, rm } from "node:fs/promises";
+import { rm } from "node:fs/promises";
 import { win32 } from "node:path";
 import { err, ok, type Result } from "../../shared/result";
+import { copyFileAtomic } from "../filesystem/copy-file-atomic";
 import type { FileTransactionStep } from "../filesystem/file-transaction";
 import { hashFile } from "../filesystem/hash-file";
 import { pathExists } from "../filesystem/path-exists";
@@ -16,7 +16,7 @@ import {
   restoreInstallationState,
   writeInstallationState,
 } from "./installation-state";
-import { classifyNpk, type NpkPatchKind } from "./npk-type";
+import { classifyPatch, type NpkPatchKind } from "./npk-type";
 
 type EnableCandidate = {
   readonly source: InstallSource;
@@ -80,7 +80,7 @@ async function copyFileExclusive(
   targetPath: string,
 ): Promise<void> {
   await assertInstallTargetBoundary(context.gameRoot, targetPath);
-  await copyFile(sourcePath, targetPath, COPYFILE_EXCL);
+  await copyFileAtomic(sourcePath, targetPath);
 }
 
 /**
@@ -118,9 +118,10 @@ async function buildCandidates(
       return err({ code: "DUPLICATE_ITEM", relativePath: source.sourceRelativePath });
     sourcePaths.add(sourcePath);
     if (records.some((record) => record.sourceRelativePath === source.sourceRelativePath)) {
-      return err({ code: "ALREADY_ENABLED", relativePath: source.sourceRelativePath });
+      // 叠加安装：已启用的来源直接跳过，而不是让整批失败。
+      continue;
     }
-    const kind = await classifyNpk(source.sourcePath);
+    const kind = await classifyPatch(source.sourcePath);
     const targetDir = await resolveTargetDir(context, kind);
     const targetPath = win32.join(targetDir, source.name);
     const targetName = win32.basename(targetPath).toLocaleLowerCase();

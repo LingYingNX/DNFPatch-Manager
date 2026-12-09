@@ -117,6 +117,58 @@ describe("preset service", () => {
     await expect(access(join(paths.libraryRoot, "coat.npk"))).resolves.toBeUndefined();
   });
 
+  it("appends new references even when an existing reference is missing", async () => {
+    const { paths, service } = await createFixture();
+    const created = await service.create({
+      name: "可追加预设",
+      items: [{ kind: "patch", relativePath: "coat.npk" }],
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    await rm(join(paths.libraryRoot, "coat.npk"), { force: true });
+
+    const appended = await service.addItems({
+      id: created.value.id,
+      items: [{ kind: "patch", relativePath: "unrelated.npk" }],
+    });
+
+    expect(appended.ok).toBe(true);
+    expect(appended.ok ? appended.value.items : []).toEqual([
+      { kind: "patch", relativePath: "coat.npk" },
+      { kind: "patch", relativePath: "unrelated.npk" },
+    ]);
+    expect(appended.ok ? appended.value.missingPaths : []).toEqual(["coat.npk"]);
+  });
+
+  it("installs an additive preset on top of already enabled patches", async () => {
+    const { gameRoot, paths, service } = await createFixture();
+    const first = await service.create({
+      name: "第一套",
+      items: [{ kind: "patch", relativePath: "coat.npk" }],
+    });
+    const second = await service.create({
+      name: "第二套",
+      items: [
+        { kind: "patch", relativePath: "coat.npk" },
+        { kind: "patch", relativePath: "Armor/hood.npk" },
+      ],
+    });
+    expect(first.ok && second.ok).toBe(true);
+    if (!first.ok || !second.ok) return;
+
+    expect(await service.install(first.value.id)).toEqual({
+      ok: true,
+      value: { installedCount: 1, missingPaths: [] },
+    });
+    expect(await service.install(second.value.id)).toEqual({
+      ok: true,
+      value: { installedCount: 1, missingPaths: [] },
+    });
+    await expect(access(join(gameRoot, "coat.npk"))).resolves.toBeUndefined();
+    await expect(access(join(paths.libraryRoot, "Armor", "hood.npk"))).resolves.toBeUndefined();
+    await expect(access(join(gameRoot, "hood.npk"))).resolves.toBeUndefined();
+  });
+
   it("installs existing references additively and reports missing paths", async () => {
     const { gameRoot, install, paths, service } = await createFixture();
     const createdPreset = await service.create({

@@ -5,8 +5,6 @@ function isSafeItemPath(value: string): boolean {
   return !value.replaceAll("\\", "/").split("/").includes("..");
 }
 
-export const PreviewItemKindSchema = z.union([z.literal("patch"), z.literal("group")]);
-
 export const SelectItemPreviewRequestSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("patch"),

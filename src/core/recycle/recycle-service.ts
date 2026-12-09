@@ -123,7 +123,9 @@ export function createRecycleService(options: RecycleServiceOptions): RecycleSer
       const planned = await prepareRecycleItems(context, items);
       if (!planned.ok) return planned;
       const transaction = await executeTransaction(planned.value.steps);
-      return transaction.ok ? ok({ entries: planned.value.entries }) : transaction;
+      if (!transaction.ok) return transaction;
+      await planned.value.cleanup();
+      return ok({ entries: planned.value.entries });
     },
     async list() {
       const snapshot = await readRecycleManifest(store);
@@ -226,8 +228,10 @@ export function createRecycleService(options: RecycleServiceOptions): RecycleSer
       try {
         for (const entry of entries) {
           const recycledPath = resolveRecyclePath(recycleRoot, entry.recycledRelativePath);
-          if (recycledPath === null || !(await pathExists(recycledPath))) {
-            return err({ code: "RECYCLE_IO" });
+          // 文件已被手动清理或上次删除只完成了一半：按已删除处理并移出清单，
+          // 否则条目会永远卡在回收站里。
+          if (recycledPath !== null && (await pathExists(recycledPath))) {
+            await rm(win32.dirname(recycledPath), { force: true, recursive: true });
           }
         }
         const deletedIds = entries.map((entry) => entry.id);
@@ -240,19 +244,6 @@ export function createRecycleService(options: RecycleServiceOptions): RecycleSer
           : ok({ steps: [], cleanup: async () => {} });
         if (!previewPlan.ok) return previewPlan;
         const steps: FileTransactionStep[] = [
-          ...entries.map(
-            (entry): FileTransactionStep => ({
-              apply: async () => {
-                const recycledPath = resolveRecyclePath(recycleRoot, entry.recycledRelativePath);
-                if (recycledPath === null) throw new Error("Invalid recycle path");
-                await rm(win32.dirname(recycledPath), { force: true, recursive: true });
-              },
-              compensate: async () => {
-                // 已删除的回收文件没有保留副本，事务只能保证清单一致后停止。
-                throw new Error("Recycled file deletion cannot be compensated");
-              },
-            }),
-          ),
           {
             apply: () => writeRecycleManifest(store, nextManifest),
             compensate: () => writeRecycleManifest(store, snapshot.value.manifest),

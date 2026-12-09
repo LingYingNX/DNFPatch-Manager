@@ -113,6 +113,8 @@ pnpm doctor                      # react-doctor 诊断
 
 `scripts/verify-harness.sh` 以 `set -e` 运行：任何可能非 0 退出的 `git` / `gh` 命令替换都要显式容错（`|| true`），否则失败会穿透 `set -e` 让整个脚本在那一行提前终止。**`exit 2` + 零输出代表脚本自己挂了，不是检查失败**——例如仓库没有 `origin` remote 时 `git remote get-url origin` 退出 128，`check_pr_template` 里的裸命令替换会让脚本在跑到 drift 检查之前就死掉（见 `.learnings/ERRORS.md` ERR-20260917-001）。看到「某项检查完全没输出」时先查脚本里的裸命令替换，别去改检查逻辑。
 
+`.github/workflows/quality.yml` 在 master 的 push/PR 上运行 `pnpm typecheck`、`pnpm lint` 与 `pnpm test`（Windows runner：测试按 win32 路径语义编写）。本地提交前至少要跑同一组命令；只跑 harness 不代表测试通过。
+
 ### 工作范围
 
 - 只改任务点名的部分，不做顺手重构或重排。

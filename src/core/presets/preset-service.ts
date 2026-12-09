@@ -267,11 +267,13 @@ export function createPresetService(options: PresetServiceOptions): PresetServic
       if (!state.ok) return state;
       const preset = findPreset(state.value, request.id);
       if (!preset.ok) return preset;
-      const items = await validateReferences([...preset.value.items, ...request.items]);
-      if (!items.ok) return items;
+      // 只校验新增引用：已存在的引用可能因文件被删而失效，不能阻止继续追加。
+      const added = await validateReferences(request.items);
+      if (!added.ok) return added;
+      const items = uniqueReferences([...preset.value.items, ...added.value]);
       const updated: PresetDto = {
         ...preset.value,
-        items: items.value,
+        items,
         updatedAt: now().toISOString(),
       };
       const written = await writeState({

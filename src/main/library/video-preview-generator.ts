@@ -1,7 +1,9 @@
 import { spawn } from "node:child_process";
-import { copyFile, mkdir, mkdtemp, open, readdir, rename, rm, stat } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, open, readdir, rm, stat } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { win32 } from "node:path";
+import { copyFileAtomic } from "../../core/filesystem/copy-file-atomic";
+import { findMatchingPreview } from "../../core/library/library-preview";
 import { resolveLibraryPath } from "../../core/paths/library-path";
 import type { LibraryRoot } from "../app-paths";
 
@@ -284,13 +286,10 @@ async function spawnConverter(invocation: ConverterInvocation): Promise<string |
 
 /** 复制到临时名再改名，避免把半成品暴露给正在扫描的 UI。 */
 async function moveIntoLibrary(sourcePath: string, targetPath: string): Promise<boolean> {
-  const stagingPath = `${targetPath}.staging-${process.pid.toString()}`;
   try {
-    await copyFile(sourcePath, stagingPath);
-    await rename(stagingPath, targetPath);
+    await copyFileAtomic(sourcePath, targetPath, { replaceExisting: true });
     return true;
   } catch {
-    await rm(stagingPath, { force: true });
     return false;
   }
 }
@@ -542,10 +541,21 @@ export async function generateVideoPreview(
   const middleFrame = header === null ? 1 : Math.max(1, Math.ceil((header.frameCount + 1) / 2));
   const coverName = `${baseName}.jpg`;
   const playbackName = `${baseName}.mp4`;
+  const directoryNames = await readdir(win32.dirname(sourcePath), { withFileTypes: true })
+    .then((entries) => entries.filter((entry) => entry.isFile()).map((entry) => entry.name))
+    .catch(() => []);
+  // 用户可能已经手动放了同名封面或 MP4；只补缺失的产物，不能覆盖已有文件。
+  const hasCover = findMatchingPreview(directoryNames, baseName) !== null;
+  const hasPlayback = directoryNames.some(
+    (name) => name.toLocaleLowerCase() === playbackName.toLocaleLowerCase(),
+  );
 
   const workspace = await mkdtemp(win32.join(resolveWorkspaceRoot(), "dnf-bk2-preview-"));
   let coverRelativePath: string | null = null;
   let playbackRelativePath: string | null = null;
+  let playbackFileRelativePath: string | null = hasPlayback
+    ? win32.join(directory, playbackName)
+    : null;
 
   try {
     // bink2nvenc 只认 ASCII 路径，而补丁库路径通常含中文，因此统一在 ASCII 工作
@@ -554,7 +564,10 @@ export async function generateVideoPreview(
     await copyFile(sourcePath, asciiInput);
 
     // 1) 播放素材：全分辨率 H.264。优先 `BinkConv /Z2000` + ffmpeg 压黑底，NVENC 兜底。
-    if (tools.nvenc !== null || (tools.radVideo !== null && tools.ffmpeg !== null)) {
+    if (
+      !hasPlayback &&
+      (tools.nvenc !== null || (tools.radVideo !== null && tools.ffmpeg !== null))
+    ) {
       const encodeDirectory = win32.join(workspace, "encode");
       await mkdir(encodeDirectory, { recursive: true });
       // 转换器的输入与输出路径都必须是纯 ASCII，因此临时产物用固定英文名，
@@ -576,12 +589,13 @@ export async function generateVideoPreview(
         const target = resolveLibraryPath(request.libraryRoot, win32.join(directory, playbackName));
         if (target.ok && (await moveIntoLibrary(encoded, target.value))) {
           playbackRelativePath = win32.join(directory, playbackName);
+          playbackFileRelativePath = playbackRelativePath;
         }
       }
     }
 
     // 2) 静态封面：官方工具抽最中间一帧为 JPG，保持源分辨率。
-    if (tools.radVideo !== null) {
+    if (!hasCover && tools.radVideo !== null) {
       const coverDirectory = win32.join(workspace, "cover");
       await mkdir(coverDirectory, { recursive: true });
       const coverSource = await runConverter({
@@ -607,15 +621,15 @@ export async function generateVideoPreview(
     }
 
     // 3) 没有 radvideo64 时，从编码出的 MP4 里抽一帧作为兜底封面。
-    if (coverRelativePath === null && tools.ffmpeg !== null) {
+    if (!hasCover && coverRelativePath === null && tools.ffmpeg !== null) {
       const fallbackDirectory = win32.join(workspace, "fallback");
       await mkdir(fallbackDirectory, { recursive: true });
       // 优先复用刚生成的播放素材；否则先让 nvenc 编一份临时 MP4。
       // 不用 `--start/--count` 抽单帧：实测该组合不可靠（不同起点产出 byte 相同）。
       const libraryClipPath =
-        playbackRelativePath === null
+        playbackFileRelativePath === null
           ? null
-          : win32.join(request.libraryRoot, playbackRelativePath);
+          : win32.join(request.libraryRoot, playbackFileRelativePath);
       let clipPath =
         libraryClipPath !== null && (await isFile(libraryClipPath)) ? libraryClipPath : null;
       if (clipPath === null && tools.nvenc !== null) {
@@ -678,30 +692,4 @@ export async function generateVideoPreview(
   }
 
   return { coverRelativePath, playbackRelativePath };
-}
-
-export type VideoPreviewsGenerationRequest = {
-  readonly libraryRoot: LibraryRoot;
-  readonly relativePaths: readonly string[];
-  readonly tools?: VideoPreviewTools | undefined;
-  readonly runner?: ConverterRunner | undefined;
-  /** 额外搜索根（通常是应用目录），用于发现随应用放置的 `tools/bink2nvenc`。 */
-  readonly searchRoots?: readonly string[] | undefined;
-};
-
-/** 批量生成：串行执行，避免同时拉起多个会驻留的转换进程。 */
-export async function generateVideoPreviews(
-  request: VideoPreviewsGenerationRequest,
-): Promise<void> {
-  if (request.relativePaths.length === 0) return;
-  const tools = request.tools ?? (await resolveVideoPreviewTools(request.searchRoots ?? []));
-  if (tools.nvenc === null && tools.radVideo === null) return;
-  for (const relativePath of request.relativePaths) {
-    await generateVideoPreview({
-      libraryRoot: request.libraryRoot,
-      relativePath,
-      tools,
-      ...(request.runner === undefined ? {} : { runner: request.runner }),
-    });
-  }
 }

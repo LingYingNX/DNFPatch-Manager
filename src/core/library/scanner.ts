@@ -128,19 +128,6 @@ function virtualGroupItem(group: VirtualGroup, patchCount: number): GroupItem {
   };
 }
 
-async function virtualGroupsForCategory(
-  relativePath: string,
-  groups: VirtualGroupService | undefined,
-): Promise<Result<readonly VirtualGroup[], LibraryScanError>> {
-  if (groups === undefined) return ok([]);
-  const state = await groups.list();
-  if (!state.ok) return state;
-  const categoryKey = pathKey(relativePath);
-  return ok(
-    state.value.groups.filter((group) => pathKey(group.categoryRelativePath) === categoryKey),
-  );
-}
-
 async function scanGroupItem(
   directory: string,
   relativePath: string,
@@ -170,11 +157,106 @@ async function scanGroupItem(
   };
 }
 
-type DescendantItems = {
-  readonly patches: readonly PatchItem[];
-  readonly groups: readonly GroupItem[];
-  readonly patchCount: number;
+type CategoryNodeScan = {
+  readonly child: ChildCategory;
+  readonly ownPatches: readonly PatchItem[];
+  readonly ownGroups: readonly GroupItem[];
+  readonly descendantPatches: readonly PatchItem[];
+  readonly descendantGroups: readonly GroupItem[];
+  readonly descendantPatchCount: number;
 };
+
+function liveGroupMemberCount(
+  group: VirtualGroup,
+  fileNames: readonly string[],
+  relativePath: string,
+): number {
+  const available = new Set(
+    fileNames.map((fileName) => pathKey(win32.join(relativePath, fileName))),
+  );
+  return group.memberRelativePaths.filter((member) => available.has(pathKey(member))).length;
+}
+
+/**
+ * 一次遍历同时产出「分类树节点」与「递归补丁/组列表」。
+ * 旧实现用 scanCategoryTree 与 scanDescendantItems 各走一遍目录，两套计数已经漂移。
+ */
+async function scanCategoryNode(
+  libraryRoot: LibraryRoot,
+  relativePath: string,
+  savedOrders: Readonly<Record<string, readonly string[]>>,
+  groups: readonly VirtualGroup[],
+): Promise<Result<CategoryNodeScan, LibraryScanError>> {
+  const categoryPath = resolveLibraryPath(libraryRoot, relativePath);
+  if (!categoryPath.ok) return categoryPath;
+
+  try {
+    const entries = await readdir(categoryPath.value, { withFileTypes: true });
+    const fileNames = entries.filter((entry) => entry.isFile()).map((entry) => entry.name);
+    const virtualGroups = groups.filter(
+      (group) => pathKey(group.categoryRelativePath) === pathKey(relativePath),
+    );
+    const groupedMembers = new Set(
+      virtualGroups.flatMap((group) => group.memberRelativePaths.map((member) => pathKey(member))),
+    );
+    const ownPatches = await scanPatchFiles(
+      categoryPath.value,
+      relativePath,
+      fileNames,
+      groupedMembers,
+    );
+    const ownGroups: GroupItem[] = [];
+    let virtualMemberCount = 0;
+    for (const group of virtualGroups) {
+      const memberCount = liveGroupMemberCount(group, fileNames, relativePath);
+      virtualMemberCount += memberCount;
+      ownGroups.push(virtualGroupItem(group, memberCount));
+    }
+
+    const childScans: CategoryNodeScan[] = [];
+    let groupedPatchCount = 0;
+    for (const entry of entries.filter((candidate) => candidate.isDirectory())) {
+      const directory = win32.join(categoryPath.value, entry.name);
+      const childRelativePath = win32.join(relativePath, entry.name);
+      const marker = await readGroupMarker(directory);
+      if (marker !== null) {
+        const group = await scanGroupItem(directory, childRelativePath, marker);
+        groupedPatchCount += group.patchCount;
+        ownGroups.push(group);
+        continue;
+      }
+      const child = await scanCategoryNode(libraryRoot, childRelativePath, savedOrders, groups);
+      if (!child.ok) return child;
+      childScans.push(child.value);
+    }
+
+    return ok({
+      child: {
+        name: win32.basename(relativePath),
+        relativePath,
+        patchCount: ownPatches.length + virtualMemberCount + groupedPatchCount,
+        childCategories: orderCategories(
+          childScans.map((scan) => scan.child),
+          savedOrders[relativePath] ?? [],
+        ),
+      },
+      ownPatches,
+      ownGroups,
+      descendantPatches: childScans.flatMap((scan) => [
+        ...scan.ownPatches,
+        ...scan.descendantPatches,
+      ]),
+      descendantGroups: childScans.flatMap((scan) => [...scan.ownGroups, ...scan.descendantGroups]),
+      descendantPatchCount: childScans.reduce(
+        (count, scan) => count + scan.child.patchCount + scan.descendantPatchCount,
+        0,
+      ),
+    });
+  } catch (error) {
+    if (error instanceof Error) return err({ code: "SCAN_IO", relativePath });
+    throw error;
+  }
+}
 
 export async function scanCategory(
   libraryRoot: LibraryRoot,
@@ -183,89 +265,35 @@ export async function scanCategory(
 ): Promise<Result<CategorySnapshot, LibraryScanError>> {
   const includeDescendants = options.includeDescendants ?? false;
   const savedOrders = options.savedOrders ?? {};
-  const categoryPath = resolveLibraryPath(libraryRoot, relativePath);
-  if (!categoryPath.ok) {
-    return categoryPath;
+  let groups: readonly VirtualGroup[] = [];
+  if (options.groups !== undefined) {
+    const state = await options.groups.list();
+    if (!state.ok) return state;
+    groups = state.value.groups;
   }
 
-  try {
-    const entries = await readdir(categoryPath.value, { withFileTypes: true });
-    const fileNames = entries.filter((entry) => entry.isFile()).map((entry) => entry.name);
-    const virtualGroups = await virtualGroupsForCategory(relativePath, options.groups);
-    if (!virtualGroups.ok) return virtualGroups;
-    const groupedMembers = new Set(
-      virtualGroups.value.flatMap((group) =>
-        group.memberRelativePaths.map((member) => pathKey(member)),
-      ),
-    );
-    const patches = await scanPatchFiles(
-      categoryPath.value,
-      relativePath,
-      fileNames,
-      groupedMembers,
-    );
+  const scanned = await scanCategoryNode(libraryRoot, relativePath, savedOrders, groups);
+  if (!scanned.ok) return scanned;
+  const {
+    child,
+    ownPatches,
+    ownGroups,
+    descendantPatches,
+    descendantGroups,
+    descendantPatchCount,
+  } = scanned.value;
 
-    const groups: GroupItem[] = [];
-    let virtualGroupPatchCount = 0;
-    groups.push(
-      ...virtualGroups.value.map((group) => {
-        const patchCount = group.memberRelativePaths.filter((member) =>
-          fileNames.some(
-            (fileName) => pathKey(win32.join(relativePath, fileName)) === pathKey(member),
-          ),
-        ).length;
-        virtualGroupPatchCount += patchCount;
-        return virtualGroupItem(group, patchCount);
-      }),
-    );
-    const childCategories: ChildCategory[] = [];
-    let groupedPatchCount = 0;
-    for (const entry of entries.filter((candidate) => candidate.isDirectory())) {
-      const directory = win32.join(categoryPath.value, entry.name);
-      const marker = await readGroupMarker(directory);
-      const entryRelativePath = win32.join(relativePath, entry.name);
-      if (marker === null) {
-        const child = await scanCategoryTree(
-          libraryRoot,
-          entryRelativePath,
-          savedOrders,
-          options.groups,
-        );
-        if (!child.ok) return child;
-        childCategories.push(child.value);
-      } else {
-        const group = await scanGroupItem(directory, entryRelativePath, marker);
-        groupedPatchCount += group.patchCount;
-        groups.push(group);
-      }
-    }
-
-    const descendantItems: Result<DescendantItems, LibraryScanError> = includeDescendants
-      ? await scanDescendantItems(libraryRoot, childCategories, options.groups)
-      : ok({ patches: [], groups: [], patchCount: 0 });
-    if (!descendantItems.ok) return descendantItems;
-
-    return ok({
-      relativePath,
-      patchCount:
-        patches.length +
-        virtualGroupPatchCount +
-        groupedPatchCount +
-        descendantItems.value.patchCount,
-      patches: includeDescendants
-        ? [...patches, ...descendantItems.value.patches].sort(byRelativePath)
-        : patches.sort(byName),
-      groups: includeDescendants
-        ? [...groups, ...descendantItems.value.groups].sort(byName)
-        : groups.sort(byName),
-      childCategories: orderCategories(childCategories, savedOrders[relativePath] ?? []),
-    });
-  } catch (error) {
-    if (error instanceof Error) {
-      return err({ code: "SCAN_IO", relativePath });
-    }
-    throw error;
-  }
+  return ok({
+    relativePath,
+    patchCount: child.patchCount + (includeDescendants ? descendantPatchCount : 0),
+    patches: includeDescendants
+      ? [...ownPatches, ...descendantPatches].sort(byRelativePath)
+      : [...ownPatches].sort(byName),
+    groups: includeDescendants
+      ? [...ownGroups, ...descendantGroups].sort(byName)
+      : [...ownGroups].sort(byName),
+    childCategories: [...child.childCategories],
+  });
 }
 
 export async function scanGroup(
@@ -305,128 +333,6 @@ export async function scanGroup(
     if (error instanceof Error) {
       return err({ code: "SCAN_IO", relativePath: group.value.categoryRelativePath });
     }
-    throw error;
-  }
-}
-
-async function scanDescendantItems(
-  libraryRoot: LibraryRoot,
-  categories: readonly ChildCategory[],
-  groupService?: VirtualGroupService,
-): Promise<Result<DescendantItems, LibraryScanError>> {
-  const patches: PatchItem[] = [];
-  const groupItems: GroupItem[] = [];
-  let patchCount = 0;
-  for (const category of categories) {
-    const categoryPath = resolveLibraryPath(libraryRoot, category.relativePath);
-    if (!categoryPath.ok) return categoryPath;
-    try {
-      const entries = await readdir(categoryPath.value, { withFileTypes: true });
-      const fileNames = entries.filter((entry) => entry.isFile()).map((entry) => entry.name);
-      const virtualGroups = await virtualGroupsForCategory(category.relativePath, groupService);
-      if (!virtualGroups.ok) return virtualGroups;
-      const groupedMembers = new Set(
-        virtualGroups.value.flatMap((group) =>
-          group.memberRelativePaths.map((member) => pathKey(member)),
-        ),
-      );
-      const categoryPatches = await scanPatchFiles(
-        categoryPath.value,
-        category.relativePath,
-        fileNames,
-        groupedMembers,
-      );
-      patches.push(...categoryPatches);
-      patchCount += categoryPatches.length;
-      for (const group of virtualGroups.value) {
-        const count = group.memberRelativePaths.filter((member) =>
-          fileNames.some(
-            (fileName) => pathKey(win32.join(category.relativePath, fileName)) === pathKey(member),
-          ),
-        ).length;
-        const item = virtualGroupItem(group, count);
-        groupItems.push(item);
-        patchCount += count;
-      }
-      for (const entry of entries.filter((candidate) => candidate.isDirectory())) {
-        const marker = await readGroupMarker(win32.join(categoryPath.value, entry.name));
-        if (marker === null) continue;
-        const group = await scanGroupItem(
-          win32.join(categoryPath.value, entry.name),
-          win32.join(category.relativePath, entry.name),
-          marker,
-        );
-        groupItems.push(group);
-        patchCount += group.patchCount;
-      }
-    } catch (error) {
-      if (error instanceof Error) {
-        return err({ code: "SCAN_IO", relativePath: category.relativePath });
-      }
-      throw error;
-    }
-    const nested = await scanDescendantItems(libraryRoot, category.childCategories, groupService);
-    if (!nested.ok) return nested;
-    patches.push(...nested.value.patches);
-    groupItems.push(...nested.value.groups);
-    patchCount += nested.value.patchCount;
-  }
-  return ok({ patches, groups: groupItems, patchCount });
-}
-
-async function scanCategoryTree(
-  libraryRoot: LibraryRoot,
-  relativePath: string,
-  savedOrders: Readonly<Record<string, readonly string[]>>,
-  groups?: VirtualGroupService,
-): Promise<Result<ChildCategory, LibraryScanError>> {
-  const categoryPath = resolveLibraryPath(libraryRoot, relativePath);
-  if (!categoryPath.ok) return categoryPath;
-  try {
-    const entries = await readdir(categoryPath.value, { withFileTypes: true });
-    const virtualGroups = await virtualGroupsForCategory(relativePath, groups);
-    if (!virtualGroups.ok) return virtualGroups;
-    const groupedMembers = new Set(
-      virtualGroups.value.flatMap((group) =>
-        group.memberRelativePaths.map((member) => pathKey(member)),
-      ),
-    );
-    const children: ChildCategory[] = [];
-    let groupedPatchCount = 0;
-    for (const entry of entries.filter((candidate) => candidate.isDirectory())) {
-      const directory = win32.join(categoryPath.value, entry.name);
-      if ((await readGroupMarker(directory)) !== null) {
-        const groupEntries = await readdir(directory, { withFileTypes: true });
-        groupedPatchCount += groupEntries.filter(
-          (candidate) => candidate.isFile() && isLibraryPatchPath(candidate.name),
-        ).length;
-        continue;
-      }
-      const child = await scanCategoryTree(
-        libraryRoot,
-        win32.join(relativePath, entry.name),
-        savedOrders,
-        groups,
-      );
-      if (!child.ok) return child;
-      children.push(child.value);
-    }
-    return ok({
-      name: win32.basename(relativePath),
-      relativePath,
-      patchCount:
-        entries.filter(
-          (entry) =>
-            entry.isFile() &&
-            isLibraryPatchPath(entry.name) &&
-            !groupedMembers.has(pathKey(win32.join(relativePath, entry.name))),
-        ).length +
-        virtualGroups.value.length +
-        groupedPatchCount,
-      childCategories: orderCategories(children, savedOrders[relativePath] ?? []),
-    });
-  } catch (error) {
-    if (error instanceof Error) return err({ code: "SCAN_IO", relativePath });
     throw error;
   }
 }

@@ -4,7 +4,7 @@
 
 ## Overview
 
-三条流水线：`release.yml`（推送 `v*` 标签时构建并发布 GitHub Release）、`harness-verify.yml`（master 的 push/PR 上校验 AGENTS.md harness 一致性）、`no-duplicate-helpers.yml`（master 的 push/PR 上拒绝重复的路径/状态辅助实现）。
+四条流水线：`release.yml`（推送 `v*` 标签时构建并发布 GitHub Release）、`harness-verify.yml`（master 的 push/PR 上校验 AGENTS.md harness 一致性）、`no-duplicate-helpers.yml`（master 的 push/PR 上拒绝重复的路径/状态辅助实现）、`quality.yml`（master 的 push/PR 上跑 typecheck、lint 与全部 vitest）。
 
 ## Key Files
 
@@ -13,6 +13,7 @@
 | `release.yml` | windows-latest 上校验 tag 与版本一致，安装 Electron 二进制后 `pnpm run release`，发布后校验 `releases/latest` 指向新标签 |
 | `harness-verify.yml` | ubuntu-latest 上运行 `bash scripts/verify-harness.sh` |
 | `no-duplicate-helpers.yml` | ubuntu-latest 上运行 `node scripts/check-path-helpers.mjs`，与 `.githooks/pre-commit` 同源 |
+| `quality.yml` | windows-latest 上依次运行 `pnpm typecheck`、`pnpm lint`、`pnpm test`；测试使用 win32 路径语义，必须留在 Windows runner |
 
 ## Workflow files
 

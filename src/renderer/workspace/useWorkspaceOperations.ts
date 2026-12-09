@@ -116,12 +116,12 @@ export function useWorkspaceOperations({
     try {
       const normalizedPath = item.relativePath.replaceAll("/", "\\");
       const separatorIndex = normalizedPath.lastIndexOf("\\");
+      // 重命名组不能把当前浏览位置当目标目录：在「全部」或父分类里改名会把组搬走。
+      const parentRelativePath = separatorIndex < 0 ? "" : normalizedPath.slice(0, separatorIndex);
       const targetDirectoryRelativePath =
         item.kind === "group"
-          ? categoryPath
-          : separatorIndex < 0
-            ? ""
-            : normalizedPath.slice(0, separatorIndex);
+          ? (item.categoryRelativePath ?? parentRelativePath)
+          : parentRelativePath;
       const result = await api.moveItem(
         item.kind === "patch"
           ? {
@@ -144,14 +144,6 @@ export function useWorkspaceOperations({
       }
       throw error;
     }
-  };
-
-  const rename = async (newName: string): Promise<boolean> => {
-    const item = selectedItems[0];
-    if (item === undefined || selectedItems.length !== 1) {
-      return false;
-    }
-    return renameItem(item, newName);
   };
 
   const moveItems = async (
@@ -321,16 +313,34 @@ export function useWorkspaceOperations({
     }
   };
 
+  const emptyRecycle = async (): Promise<boolean> => {
+    const api = withClient();
+    if (api === null) return false;
+    try {
+      const result = await api.emptyRecycle({ confirmed: true });
+      if (!result.ok) {
+        return reportFailure(result.error.message);
+      }
+      await refreshRecycle();
+      return true;
+    } catch (error) {
+      if (error instanceof Error) {
+        return reportFailure("清空回收站失败，回收站内容未被修改。");
+      }
+      throw error;
+    }
+  };
+
   return {
     addGroupMembers,
     createGroup,
     dissolveGroup,
     deleteRecycleItems,
+    emptyRecycle,
     move,
     moveItems,
     recycle,
     removeGroupMembers,
-    rename,
     renameItem,
     restoreRecycleItems,
     setEnabledFor,

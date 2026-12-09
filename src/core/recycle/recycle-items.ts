@@ -17,6 +17,7 @@ import type { RecycleBatchContext, RecycleItem, RecycleServiceError } from "./re
 export type RecycleItemsPlan = {
   readonly entries: readonly RecycleEntry[];
   readonly steps: readonly FileTransactionStep[];
+  readonly cleanup: () => Promise<void>;
 };
 
 export function resolveRecyclePath(root: string, relativePath: string): string | null {
@@ -43,6 +44,7 @@ export async function prepareRecycleItems(
   if (new Set(identities).size !== identities.length) return err({ code: "RECYCLE_IO" });
   const snapshot = await readRecycleManifest(context.store);
   if (!snapshot.ok) return snapshot;
+  const cleanups: Array<() => Promise<void>> = [];
 
   try {
     const expanded = await expandRecycleItems(context, items);
@@ -110,10 +112,17 @@ export async function prepareRecycleItems(
           const previewPlan = await context.previews.prepareRemoveGroupBindingById(groupId);
           if (!previewPlan.ok) return previewPlan;
           steps.push(...previewPlan.value.steps);
+          cleanups.push(previewPlan.value.cleanup);
         }
       }
     }
-    return ok({ entries, steps });
+    return ok({
+      entries,
+      steps,
+      cleanup: async () => {
+        for (const cleanup of cleanups) await cleanup();
+      },
+    });
   } catch (error) {
     if (error instanceof Error) return err({ code: "RECYCLE_IO" });
     throw error;

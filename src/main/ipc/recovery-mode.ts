@@ -1,6 +1,7 @@
 import { win32 } from "node:path";
 import { ipcMain } from "electron";
 import { createAppSettingsStore, readAppSettings } from "../../core/appearance/appearance-settings";
+import { createVirtualGroupsStore } from "../../core/groups/group-state";
 import {
   createInstallationStateStore,
   readInstallationState,
@@ -22,6 +23,7 @@ import type { RecoveryStateDto } from "../../shared/recovery-contracts";
 import type { AppPaths } from "../app-paths";
 import { apiError } from "./api-result";
 
+/** 只读模式下仍允许的通道：读状态、窗口控制与外部链接。 */
 const READ_CHANNELS = new Set<string>([
   IPC_CHANNELS.scan,
   IPC_CHANNELS.scanGroup,
@@ -33,7 +35,15 @@ const READ_CHANNELS = new Set<string>([
   IPC_CHANNELS.getRecoveryState,
   IPC_CHANNELS.openExternalUrl,
   IPC_CHANNELS.presetsList,
+  IPC_CHANNELS.getWindowState,
+  IPC_CHANNELS.minimizeWindow,
+  IPC_CHANNELS.toggleMaximizeWindow,
+  IPC_CHANNELS.closeWindow,
 ]);
+
+export function recoveryBlocksChannel(channel: string): boolean {
+  return !READ_CHANNELS.has(channel);
+}
 
 export async function inspectRecoveryState(paths: AppPaths): Promise<RecoveryStateDto> {
   const data = paths.dataRoot;
@@ -48,6 +58,7 @@ export async function inspectRecoveryState(paths: AppPaths): Promise<RecoverySta
     readPreviewState(createPreviewStateStore(win32.join(data, "previews.json"))),
     readWallpaperState(createWallpaperStateStore(win32.join(data, "wallpapers.json"))),
     createPresetStateStore(win32.join(data, "presets.json")).read(),
+    createVirtualGroupsStore(win32.join(data, "groups.json")).read(),
   ]);
   const files = checks.flatMap((result) =>
     result.ok || result.error.code === "STATE_MISSING" ? [] : [result.error.file],
@@ -60,7 +71,7 @@ export function registerRecoveryMode(state: RecoveryStateDto): void {
   ipcMain.handle(IPC_CHANNELS.getRecoveryState, async () => ({ ok: true, value: state }));
   if (!state.readOnly) return;
   for (const channel of Object.values(IPC_CHANNELS)) {
-    if (READ_CHANNELS.has(channel)) continue;
+    if (!recoveryBlocksChannel(channel)) continue;
     ipcMain.removeHandler(channel);
     ipcMain.handle(channel, async () => ({
       ok: false,

@@ -55,6 +55,28 @@ describe("recycle service", () => {
     });
   });
 
+  it("removes manifest entries whose recycled file was deleted outside the app", async () => {
+    const paths = await createRecycleFixture();
+    const service = createRecycleService({
+      ...paths,
+      createId: () => "a2021aa5-e024-4106-a0a3-f0874d4c9ec9",
+      now: () => new Date("2026-07-18T00:00:00.000Z"),
+    });
+    await writeFile(join(paths.libraryRoot, "分类A", "coat.npk"), "coat");
+    const recycled = await service.recycle({ kind: "patch", relativePath: "分类A\\coat.npk" });
+    expect(recycled.ok).toBe(true);
+    if (!recycled.ok) return;
+    await rm(join(paths.dataRoot, "recycle-bin", recycled.value.entry.id, "coat.npk"), {
+      force: true,
+    });
+
+    expect(await service.deleteMany({ ids: [recycled.value.entry.id] })).toEqual({
+      ok: true,
+      value: { deletedIds: [recycled.value.entry.id] },
+    });
+    expect(await service.list()).toEqual({ ok: true, value: [] });
+  });
+
   it("recycles and restores every live virtual-group member without a game directory", async () => {
     const paths = await createRecycleFixture();
     await Promise.all([

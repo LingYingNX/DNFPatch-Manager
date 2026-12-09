@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { classifyNpk } from "../../src/core/install/npk-type";
+import { classifyPatch } from "../../src/core/install/npk-type";
 
 const XOR_KEY = buildXorKey();
 
@@ -50,12 +50,12 @@ async function withTempDir(run: (dir: string) => Promise<void>): Promise<void> {
   }
 }
 
-describe("classifyNpk", () => {
+describe("classifyPatch", () => {
   it("classifies an NPK containing sounds entries as sound", async () => {
     await withTempDir(async (dir) => {
       const file = join(dir, "sound.npk");
       await writeFile(file, buildNpk(["sprite/character/xxx.img", "sounds/bgm/xxx.ogg"]));
-      expect(await classifyNpk(file)).toBe("sound");
+      expect(await classifyPatch(file)).toBe("sound");
     });
   });
 
@@ -63,7 +63,7 @@ describe("classifyNpk", () => {
     await withTempDir(async (dir) => {
       const file = join(dir, "image.npk");
       await writeFile(file, buildNpk(["SPRITE/item/xxx.img"]));
-      expect(await classifyNpk(file)).toBe("image");
+      expect(await classifyPatch(file)).toBe("image");
     });
   });
 
@@ -71,7 +71,7 @@ describe("classifyNpk", () => {
     await withTempDir(async (dir) => {
       const file = join(dir, "upper.npk");
       await writeFile(file, buildNpk(["Sounds/Jungle/XXX.OGG"]));
-      expect(await classifyNpk(file)).toBe("sound");
+      expect(await classifyPatch(file)).toBe("sound");
     });
   });
 
@@ -79,7 +79,7 @@ describe("classifyNpk", () => {
     await withTempDir(async (dir) => {
       const file = join(dir, "music.npk");
       await writeFile(file, buildNpk(["music/bgm/theme.ogg"]));
-      expect(await classifyNpk(file)).toBe("sound");
+      expect(await classifyPatch(file)).toBe("sound");
     });
   });
 
@@ -87,7 +87,7 @@ describe("classifyNpk", () => {
     await withTempDir(async (dir) => {
       const file = join(dir, "broken.npk");
       await writeFile(file, Buffer.from("not an npk at all"));
-      expect(await classifyNpk(file)).toBe("image");
+      expect(await classifyPatch(file)).toBe("image");
     });
   });
 
@@ -95,7 +95,7 @@ describe("classifyNpk", () => {
     await withTempDir(async (dir) => {
       const file = join(dir, "bare.ogg");
       await writeFile(file, Buffer.concat([Buffer.from("OggS"), Buffer.alloc(32)]));
-      expect(await classifyNpk(file)).toBe("sound");
+      expect(await classifyPatch(file)).toBe("sound");
     });
   });
 
@@ -104,7 +104,7 @@ describe("classifyNpk", () => {
       const file = join(dir, "large-index.npk");
       const imageEntries = Array.from({ length: 300 }, (_value, index) => `sprite/a${index}.img`);
       await writeFile(file, buildNpk([...imageEntries, "sounds/bgm/xxx.ogg"]));
-      expect(await classifyNpk(file)).toBe("sound");
+      expect(await classifyPatch(file)).toBe("sound");
     });
   });
 
@@ -115,7 +115,7 @@ describe("classifyNpk", () => {
       header.write("NeoplePack_Bill", 0, "utf8");
       header.writeInt32LE(0x7fffffff, 16);
       await writeFile(file, header);
-      expect(await classifyNpk(file)).toBe("image");
+      expect(await classifyPatch(file)).toBe("image");
     });
   });
 
@@ -124,13 +124,13 @@ describe("classifyNpk", () => {
       const file = join(dir, "truncated.npk");
       const full = buildNpk(["sounds/a.ogg", "sounds/b.ogg"]);
       await writeFile(file, full.subarray(0, full.length - 40));
-      expect(await classifyNpk(file)).toBe("image");
+      expect(await classifyPatch(file)).toBe("image");
     });
   });
 
   it("falls back to image when the file does not exist", async () => {
     await withTempDir(async (dir) => {
-      expect(await classifyNpk(join(dir, "missing.npk"))).toBe("image");
+      expect(await classifyPatch(join(dir, "missing.npk"))).toBe("image");
     });
   });
 });

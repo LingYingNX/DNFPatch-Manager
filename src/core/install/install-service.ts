@@ -49,7 +49,6 @@ export type InstallServiceError =
   | InstallSourceError
   | FileTransactionError
   | StateStoreError
-  | { readonly code: "ALREADY_ENABLED"; readonly relativePath: string }
   | { readonly code: "DUPLICATE_ITEM"; readonly relativePath: string }
   | { readonly code: "TARGET_CONFLICT"; readonly targetPath: string }
   | { readonly code: "TARGET_MISSING"; readonly targetPath: string }

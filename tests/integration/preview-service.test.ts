@@ -191,6 +191,11 @@ describe("preview service", () => {
       ok: true,
       value: undefined,
     });
+    await plan.value.cleanup();
+    await expect(access(join(fixture.assetsRoot, `${firstId}.png`))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    await expect(access(join(fixture.assetsRoot, `${secondId}.png`))).resolves.toBeUndefined();
 
     expect(await service.listActive()).toEqual({
       ok: true,

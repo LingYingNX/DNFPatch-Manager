@@ -48,7 +48,7 @@ type CategorySidebarProps = {
     items: readonly WorkspaceItemReference[],
   ) => void;
   readonly onCreateCategoryAt: (parentRelativePath: string, name: string) => Promise<string | null>;
-  readonly onDeleteCategory: (relativePath: string, hasContents: boolean) => void;
+  readonly onDeleteCategory: (relativePath: string) => void;
   readonly onReorder: (
     parentRelativePath: string,
     orderedChildRelativePaths: readonly string[],
@@ -124,12 +124,6 @@ function findCategory(
     if (nested !== null) return nested;
   }
   return null;
-}
-
-function categoryHasPatches(categories: readonly ChildCategory[], relativePath: string): boolean {
-  const category = findCategory(categories, relativePath);
-  if (category === null) return false;
-  return category.patchCount + countCategoryPatches(category.childCategories) > 0;
 }
 
 function childNames(
@@ -543,10 +537,7 @@ export function CategorySidebar({
           return;
         }
         event.preventDefault();
-        onDeleteCategory(
-          categoryPath,
-          categoryHasPatches(snapshot?.childCategories ?? [], categoryPath),
-        );
+        onDeleteCategory(categoryPath);
       }}
       onPointerCancel={finishOrdering}
       onPointerUp={finishOrdering}
@@ -789,12 +780,8 @@ export function CategorySidebar({
               onBlur={hideContextMenuPillIfLeavingActions}
               onClick={() => {
                 const relativePath = contextMenu.relativePath;
-                const hasPatches = categoryHasPatches(
-                  snapshot?.childCategories ?? [],
-                  relativePath,
-                );
                 setContextMenu(null);
-                onDeleteCategory(relativePath, hasPatches);
+                onDeleteCategory(relativePath);
               }}
               onFocus={(event) => moveContextMenuPill(event.currentTarget, true)}
               onMouseEnter={(event) => moveContextMenuPill(event.currentTarget, true)}
