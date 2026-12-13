@@ -3,6 +3,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 // 菜单与窗口边缘的最小间距，与侧边栏分类菜单的收边留白一致。
 const VIEWPORT_MARGIN = 8;
+const SUBMENU_GAP = 6;
 
 export type ContextMenuAction = {
   readonly children?: readonly ContextMenuAction[];
@@ -63,9 +64,61 @@ function SubmenuPanel({ children }: { readonly children: React.ReactNode }): Rea
   useLayoutEffect(() => {
     const node = panelRef.current;
     if (node === null) return;
-    const { width, right } = node.getBoundingClientRect();
-    if (width === 0) return;
-    setFlipped(right + VIEWPORT_MARGIN > window.innerWidth);
+    const fieldset = node.parentElement;
+    if (fieldset === null) return;
+    const width = node.offsetWidth;
+    const height = node.offsetHeight;
+    if (width === 0 || height === 0) return;
+
+    const fieldsetRect = fieldset.getBoundingClientRect();
+    const parentPanel = fieldset.closest(".item-context-submenu-panel");
+    const parentFlipped = parentPanel?.getAttribute("data-flip") === "left";
+    const rightCandidate = {
+      left: fieldsetRect.right + SUBMENU_GAP,
+      top: fieldsetRect.top - 4,
+    };
+    const leftCandidate = {
+      left: fieldsetRect.left - SUBMENU_GAP - width,
+      top: fieldsetRect.top - 4,
+    };
+    const ancestorMenus: HTMLElement[] = [];
+    let ancestor = fieldset.parentElement;
+    while (ancestor !== null) {
+      if (ancestor.matches(".item-context-menu, .item-context-submenu-panel")) {
+        ancestorMenus.push(ancestor);
+      }
+      ancestor = ancestor.parentElement;
+    }
+    const overlapsAncestor = (candidate: {
+      readonly left: number;
+      readonly top: number;
+    }): boolean =>
+      ancestorMenus.some((menu) => {
+        const rect = menu.getBoundingClientRect();
+        return (
+          candidate.left < rect.right &&
+          candidate.left + width > rect.left &&
+          candidate.top < rect.bottom &&
+          candidate.top + height > rect.top
+        );
+      });
+
+    const rightFits = rightCandidate.left + width + VIEWPORT_MARGIN <= window.innerWidth;
+    const leftFits = leftCandidate.left >= VIEWPORT_MARGIN;
+    const rightOverlaps = overlapsAncestor(rightCandidate);
+    const leftOverlaps = overlapsAncestor(leftCandidate);
+    const preferLeft = parentFlipped || !rightFits || rightOverlaps;
+    const canUseLeft = leftFits && (!leftOverlaps || rightOverlaps);
+    const canUseRight = rightFits && (!rightOverlaps || leftOverlaps);
+    const nextFlipped = preferLeft ? canUseLeft : !canUseRight;
+    setFlipped(nextFlipped);
+
+    const defaultTop = fieldsetRect.top - 4;
+    const nextTop =
+      defaultTop + height + VIEWPORT_MARGIN > window.innerHeight
+        ? Math.max(VIEWPORT_MARGIN, window.innerHeight - VIEWPORT_MARGIN - height)
+        : defaultTop;
+    node.style.top = `${nextTop - fieldsetRect.top}px`;
   }, []);
 
   return (
@@ -251,7 +304,8 @@ export function ContextMenu({
   useLayoutEffect(() => {
     const node = menuRef.current;
     if (node === null) return;
-    const { width, height } = node.getBoundingClientRect();
+    const width = node.offsetWidth;
+    const height = node.offsetHeight;
     if (width === 0 || height === 0) return;
     const flipsLeft = x + width + VIEWPORT_MARGIN > window.innerWidth;
     const flipsUp = y + height + VIEWPORT_MARGIN > window.innerHeight;

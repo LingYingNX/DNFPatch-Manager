@@ -73,6 +73,13 @@
   contain-intrinsic-size: auto 60px;
 }
 
+/* content-visibility: auto 会带上 paint containment，把悬停放大图裁在卡片壳内。
+   悬停时改回 visible，让放大图按原设计盖到相邻卡片外面。 */
+.item-card-shell:hover,
+.item-card-shell:focus-within {
+  content-visibility: visible;
+}
+
 .item-grid .item-card-shell {
   display: grid;
   align-self: start;
@@ -412,7 +419,7 @@
   position: absolute;
   z-index: 1;
   top: -4px;
-  left: calc(100% + 4px);
+  left: calc(100% + 6px);
   min-width: 160px;
   transform-origin: left center;
   transition:
@@ -422,7 +429,7 @@
 
 /* 右侧放不下时改向左展开，避免深层子菜单被窗口右缘裁掉。 */
 .item-context-submenu-panel.card[data-flip="left"] {
-  right: calc(100% + 4px);
+  right: calc(100% + 6px);
   left: auto;
   transform-origin: right center;
 }

@@ -6,20 +6,33 @@ import { createFakeApi, WORKSPACE_SNAPSHOT } from "./fake-api";
 
 afterEach(cleanup);
 
-function stubContextMenuRect(size: { width: number; height: number }): void {
+function stubContextMenuRect(
+  layoutSize: { width: number; height: number },
+  renderedSize: { width: number; height: number } = layoutSize,
+): void {
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.classList.contains("item-context-menu") ? layoutSize.width : 0;
+  });
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.classList.contains("item-context-menu") ? layoutSize.height : 0;
+  });
   const original = HTMLElement.prototype.getBoundingClientRect;
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
     this: HTMLElement,
   ) {
     if (this.classList.contains("item-context-menu")) {
       return {
-        bottom: size.height,
-        height: size.height,
+        bottom: renderedSize.height,
+        height: renderedSize.height,
         left: 0,
-        right: size.width,
+        right: renderedSize.width,
         toJSON: () => ({}),
         top: 0,
-        width: size.width,
+        width: renderedSize.width,
         x: 0,
         y: 0,
       } as DOMRect;
@@ -59,6 +72,13 @@ describe("item context menu placement", () => {
 
     expect(menu).toHaveStyle({ left: "866px", top: "100px" });
   });
+
+  it("uses layout dimensions while the entry animation is scaled", async () => {
+    stubContextMenuRect({ width: 150, height: 300 }, { width: 142.5, height: 285 });
+    const menu = await openContextMenuAt(1000, 760);
+
+    expect(menu).toHaveStyle({ left: "866px", top: "460px" });
+  });
 });
 
 describe("item context menu dismissal", () => {
@@ -75,6 +95,16 @@ describe("item context menu dismissal", () => {
 });
 
 function stubSubmenuPanelRect(right: number): void {
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.classList.contains("item-context-submenu-panel") ? 160 : 0;
+  });
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.classList.contains("item-context-submenu-panel") ? 40 : 0;
+  });
   const original = HTMLElement.prototype.getBoundingClientRect;
   const rect = {
     bottom: 40,
@@ -91,6 +121,19 @@ function stubSubmenuPanelRect(right: number): void {
     this: HTMLElement,
   ) {
     if (this.classList.contains("item-context-submenu-panel")) return rect;
+    if (this.classList.contains("item-context-submenu")) {
+      return {
+        bottom: 40,
+        height: 40,
+        left: right - 166,
+        right: right - 6,
+        toJSON: () => ({}),
+        top: 0,
+        width: 160,
+        x: right - 166,
+        y: 0,
+      } as DOMRect;
+    }
     return original.call(this);
   });
 }

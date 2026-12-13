@@ -623,6 +623,107 @@ test("opens move destinations from the context-menu hover submenu", async () => 
   }
 });
 
+test("keeps nested move menus inside the viewport without overlapping", async () => {
+  const projectRoot = resolve(import.meta.dirname, "../..");
+  const runtimeRoot = await mkdtemp(join(tmpdir(), "dnf-nested-menu-placement-e2e-"));
+  const libraryRoot = join(runtimeRoot, "patch-categories");
+  await mkdir(join(libraryRoot, "Parent", "Child"), { recursive: true });
+  await Promise.all(
+    Array.from({ length: 15 }, (_, index) =>
+      mkdir(join(libraryRoot, `Z Folder ${String(index).padStart(2, "0")}`), {
+        recursive: true,
+      }),
+    ),
+  );
+  await Promise.all(
+    Array.from({ length: 30 }, (_, index) =>
+      writeFile(join(libraryRoot, `probe-${String(index).padStart(2, "0")}.npk`), "x"),
+    ),
+  );
+  const application = await electron.launch({
+    args: [`--user-data-dir=${join(runtimeRoot, "electron-data")}`, projectRoot],
+    cwd: runtimeRoot,
+  });
+
+  try {
+    const page = await application.firstWindow();
+    const workspace = page.getByRole("main", { name: "补丁工作区" });
+    await workspace.waitFor();
+    await workspace.evaluate((element) => {
+      element.scrollTop = element.scrollHeight;
+    });
+
+    const card = page.locator(".item-card").last();
+    await card.scrollIntoViewIfNeeded();
+    const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+    await expect
+      .poll(async () => {
+        const box = await card.boundingBox();
+        return box !== null && box.y >= 0 && box.y + box.height <= viewport.height;
+      })
+      .toBe(true);
+    const cardBox = await card.boundingBox();
+    if (cardBox === null) throw new Error("The last patch card did not expose a bounding box");
+    const clientX = cardBox.x + cardBox.width / 2;
+    const clientY = cardBox.y + cardBox.height / 2;
+    await card.evaluate(
+      (element, point) => {
+        element.dispatchEvent(
+          new MouseEvent("contextmenu", {
+            bubbles: true,
+            button: 2,
+            cancelable: true,
+            clientX: point.x,
+            clientY: point.y,
+          }),
+        );
+      },
+      { x: clientX, y: clientY },
+    );
+    await expect(page.locator(".item-context-menu")).toBeVisible();
+
+    const move = page.getByRole("menuitem", { name: "移动", exact: true });
+    await expect
+      .poll(async () => {
+        const box = await move.boundingBox();
+        return box !== null && box.y >= 0 && box.y + box.height <= viewport.height;
+      })
+      .toBe(true);
+    await move.hover({ timeout: 5_000 });
+    const movePanel = page.locator(".item-context-submenu-panel").first();
+    await expect
+      .poll(async () => {
+        const box = await movePanel.boundingBox();
+        return box !== null && box.y >= 8 && box.y + box.height <= viewport.height - 8;
+      })
+      .toBe(true);
+    const parent = page.getByRole("menuitem", { name: "Parent", exact: true });
+    await parent.hover();
+    await expect(page.getByRole("menuitem", { name: "Child", exact: true })).toBeVisible();
+    await page.waitForTimeout(200);
+
+    const rootBox = await page.locator(".item-context-menu").boundingBox();
+    const moveBox = await page.locator(".item-context-submenu-panel").first().boundingBox();
+    const childBox = await page.locator(".item-context-submenu-panel").last().boundingBox();
+    if (rootBox === null || moveBox === null || childBox === null) {
+      throw new Error("Nested menu panels did not expose bounding boxes");
+    }
+
+    expect(moveBox.y).toBeGreaterThanOrEqual(8);
+    expect(moveBox.y + moveBox.height).toBeLessThanOrEqual(viewport.height - 8);
+    expect(childBox.x + childBox.width).toBeLessThanOrEqual(viewport.width - 8);
+    expect(childBox.y + childBox.height).toBeLessThanOrEqual(viewport.height - 8);
+    expect(moveBox.x + moveBox.width).toBeLessThanOrEqual(rootBox.x);
+    expect(childBox.x + childBox.width).toBeLessThanOrEqual(moveBox.x);
+    expect(
+      childBox.x + childBox.width <= rootBox.x || childBox.x >= rootBox.x + rootBox.width,
+    ).toBe(true);
+  } finally {
+    await application.close();
+    await rm(runtimeRoot, { force: true, recursive: true, maxRetries: 5, retryDelay: 100 });
+  }
+});
+
 test("moves a patch into a nested category without a game directory", async () => {
   const projectRoot = resolve(import.meta.dirname, "../..");
   const runtimeRoot = await mkdtemp(join(tmpdir(), "dnf-nested-move-e2e-"));

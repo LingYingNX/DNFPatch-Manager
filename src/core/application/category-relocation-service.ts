@@ -13,8 +13,8 @@ import type { CategoryCommandError, CategoryCommands } from "../library/category
 import type { CategoryOrderService } from "../library/category-order-service";
 import type { CategoryStyleService } from "../library/category-style-service";
 import {
-  normalizeRelativePath,
   normalizedPathKey,
+  normalizeRelativePath,
   parentRelativePath,
 } from "../paths/relative-path";
 import type { PresetService, PresetServiceError } from "../presets/preset-service";
