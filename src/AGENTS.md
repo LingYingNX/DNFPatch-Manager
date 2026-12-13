@@ -1,4 +1,4 @@
-<!-- Managed by agent: keep sections and order; edit content, not structure. Last updated: 2026-10-10 -->
+<!-- Managed by agent: keep sections and order; edit content, not structure. Last updated: 2026-12-13 -->
 
 # AGENTS.md — src
 
@@ -16,6 +16,8 @@ Electron 主进程、预加载桥、渲染进程 React UI 与共享类型。补�
 | `src/preload/` | `contextBridge` 暴露给渲染进程的 `DnfApi` |
 | `src/renderer/` | React 界面（`components/`、`styles/`、`workspace/`） |
 | `src/core/` | 按业务域拆分的逻辑，不得依赖 renderer 组件 |
+| `src/core/application/category-relocation-service.ts` | 分类改名/移动时统一迁移目录、安装记录、组、预览、预设、排序与样式 |
+| `src/main/library/scan-cache.ts` | 扫描结果短时缓存与目录变化失效 |
 | `src/core/paths/relative-path.ts` | 主进程侧相对路径工具（父路径、`.npk` 判断、`win32.normalize` 身份） |
 | `src/shared/path-key.ts` | 主/渲染进程共用的纯字符串路径键（`pathKey`、`isPathWithin`） |
 | `src/shared/relative-path-guard.ts` | 拒绝绝对路径与 `..` 穿越的校验器，供各契约 schema 组合 |
@@ -73,6 +75,7 @@ pnpm build
 - 改 `src/shared/contracts.ts` 的 `APP_VERSION` 时，必须同步 `package.json` 版本与 Git 标签。
 - 外观相关 CSS 变量由 `src/renderer/workspace/useAppearance.ts` 统一写入，不要在组件里另起变量名。
 - 分类排序：`scanCategory` / `scanCategoryTree` 的 `savedOrders` 是显示顺序的唯一输入。改名、新建或固化同级顺序前必须传入 `categoryOrder.getAll()` 的结果；未记录的分类会回落到 `byName`，不能只改顺序记录而不迁移或固化。回归测试要覆盖“从未排序过”和“陈旧且不完整记录”两类场景（见 ERR-20260920-004 / ERR-20260920-005）。
+- 分类改名/移动必须调用 `core/application/category-relocation-service.ts`，同时迁移安装记录、组、预览、预设、排序与样式；不要只重命名目录。
 
 ## 视频补丁（BK2）
 
@@ -86,6 +89,8 @@ pnpm build
 - **视频能否播放取决于 CSP**：`<video>` 走 `media-src`，`src/renderer/index.html` 的 CSP 未列出 `dnf-library:` 时元素渲染出来但永远拿不到帧（表现为悬停一个黑框，ERR-20261009-004）。改动 scheme 或 CSP 需同步 `tests/unit/media-scheme-contracts.test.ts`。
 - **同名 MP4 预览随补丁一起走**：回收、清空、单条删除、重命名、移动时都要连带处理同名 MP4，否则会留下孤儿预览。
 - **转换器不入库但随包分发**（`tools/bink2nvenc/` 在 `.gitignore`，二进制不提交）：打包经 `package.json` 的 `build.extraResources` 进 `<安装目录>\resources\tools\bink2nvenc`，`register-ipc.ts` 把 `process.resourcesPath` 与库根父目录一起作为搜索根传入，`resolveVideoPreviewTools`（`video-preview-generator.ts`）按 环境变量 → 应用目录 → PATH 顺序探测；探测不到就静默跳过，不影响导入。编码器选择不要硬编码：启动时用捆绑 ffmpeg `-encoders` 实测选 H.264 档（libx264 优先、h264_nvenc 兜底），测试走纯函数 `parseEncoderProfile`。
+- **转换器探测不得扫描桌面/下载目录**：这些目录用户可写，自动执行同名 exe 等于提供代码执行入口；只允许环境变量、应用目录和 PATH。
+- **BK2 头字段按规范读**：帧数 `u32@8`，帧率分母在 `u32@32`，最终 fps 是 `u32@28 / u32@32`；不要按 u8 或单个 u32 解读。
 
 ## 禁止重复造路径/状态辅助（简化前必读）
 

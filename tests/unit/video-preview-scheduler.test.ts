@@ -160,4 +160,34 @@ describe("createVideoPreviewScheduler", () => {
     await vi.waitFor(() => expect(onGenerated).toHaveBeenCalledWith(["88\\ok.bk2"]));
     expect(generate).toHaveBeenCalledTimes(2);
   });
+
+  it("caps one schedule call at 20 files", async () => {
+    const libraryRoot = await createLibraryRoot();
+    const generate = vi.fn<GeneratePreview>(async () => ({
+      coverRelativePath: null,
+      playbackRelativePath: "88\\clip.mp4",
+    }));
+    const onGenerated = vi.fn();
+    const scheduler = createVideoPreviewScheduler({
+      libraryRoot,
+      onGenerated,
+      generate,
+      resolveTools: async () => ({
+        nvenc: "C:\\tools\\bink2nvenc.exe",
+        radVideo: null,
+        ffmpeg: null,
+      }),
+    });
+    const paths = Array.from({ length: 25 }, (_, index) => `88\\clip-${index}.bk2`);
+
+    scheduler.schedule(paths);
+    await vi.waitFor(() => expect(onGenerated).toHaveBeenCalledTimes(1));
+    expect(generate).toHaveBeenCalledTimes(20);
+    expect(onGenerated.mock.calls[0]?.[0]).toHaveLength(20);
+
+    scheduler.schedule(paths);
+    await vi.waitFor(() => expect(onGenerated).toHaveBeenCalledTimes(2));
+    expect(generate).toHaveBeenCalledTimes(25);
+    expect(onGenerated.mock.calls[1]?.[0]).toHaveLength(5);
+  });
 });

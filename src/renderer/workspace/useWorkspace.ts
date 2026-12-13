@@ -118,7 +118,9 @@ export function useWorkspace(
         return false;
       }
       try {
-        const result = await client.scan({ includeDescendants, relativePath });
+        // 侧栏只需要分类树和计数；不要把工作区的「包含子分类」带进导航快照，
+        // 否则每次刷新都会把整个补丁库再扫一遍。
+        const result = await client.scan({ includeDescendants: false, relativePath });
         if (!result.ok) {
           setNotice({ tone: "error", message: result.error.message });
           return false;
@@ -134,7 +136,7 @@ export function useWorkspace(
         throw error;
       }
     },
-    [client, includeDescendants],
+    [client],
   );
 
   const scanPath = scope === "category" || scope === "group" ? categoryPath : "";

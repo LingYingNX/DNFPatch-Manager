@@ -95,7 +95,7 @@ type ItemWorkspaceProps = {
   readonly onSetItemsEnabled: (items: readonly WorkspaceItem[], enabled: boolean) => void;
   readonly onSelectPreview: (item: WorkspaceItem) => void;
   readonly onSelect: (relativePath: string, modifiers: SelectionModifiers) => void;
-  readonly selectedPaths: readonly string[];
+  readonly selectedPaths: ReadonlySet<string>;
   readonly selectedItems: readonly WorkspaceItem[];
   readonly operationBusy: boolean;
   readonly busyItemKeys: ReadonlySet<string>;
@@ -175,15 +175,18 @@ type ContextMenuState = {
 const CARD_SCALE_MIN = 80;
 const CARD_SCALE_MAX = 140;
 const CARD_SCALE_STEP = 5;
+const INITIAL_RENDER_LIMIT = 240;
+const RENDER_BATCH = 240;
 // 框选起步的死区：指针抖几像素不该算拖拽。越不过死区就不捕获指针，卡片左上角预览
 // 按钮的双击才有机会落地——一旦捕获，pointerup/click/dblclick 全被改派到工作区根节点。
 const SELECTION_DRAG_SLOP = 3;
 
 export function ItemWorkspace(props: ItemWorkspaceProps): React.JSX.Element {
   const [cardScale, setCardScale] = useState(100);
-  const [selectionBox, setSelectionBox] = useState<SelectionBox | null>(null);
+  const [selectionBoxActive, setSelectionBoxActive] = useState(false);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [groupDropTargetPath, setGroupDropTargetPath] = useState<string | null>(null);
+  const [renderLimit, setRenderLimit] = useState(INITIAL_RENDER_LIMIT);
   const [renameState, setRenameState] = useState<{
     readonly item: WorkspaceItem;
     readonly value: string;
@@ -191,6 +194,12 @@ export function ItemWorkspace(props: ItemWorkspaceProps): React.JSX.Element {
   } | null>(null);
   const renameInputRef = useRef<HTMLInputElement | null>(null);
   const selectionDragArmedRef = useRef(false);
+  const selectionBoxRef = useRef<SelectionBox | null>(null);
+  const selectionBoxElementRef = useRef<HTMLSpanElement | null>(null);
+  const cardRectsRef = useRef<readonly { readonly path: string; readonly rect: DOMRect }[]>([]);
+  const pendingBoxPathsRef = useRef<readonly string[]>([]);
+  const selectionFrameRef = useRef<number | null>(null);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
   const renamePath = renameState === null ? undefined : workspaceItemKey(renameState.item);
   const cardScaleEnabled = props.viewMode === "grid";
   const effectiveCardScale = cardScaleEnabled ? cardScale : CARD_SCALE_MAX;
@@ -201,6 +210,8 @@ export function ItemWorkspace(props: ItemWorkspaceProps): React.JSX.Element {
         ? "large"
         : "medium"
     : "large";
+  const displayedItems = props.visibleItems.slice(0, renderLimit);
+  const visibleCount = props.visibleItems.length;
 
   const updateCardScale = (value: number): void => {
     if (!cardScaleEnabled) return;
@@ -214,6 +225,35 @@ export function ItemWorkspace(props: ItemWorkspaceProps): React.JSX.Element {
     renameInputRef.current?.focus();
     renameInputRef.current?.select();
   }, [renamePath]);
+
+  useEffect(() => {
+    if (visibleCount >= 0) setRenderLimit(INITIAL_RENDER_LIMIT);
+  }, [visibleCount]);
+
+  useEffect(() => {
+    if (renderLimit >= props.visibleItems.length) return;
+    const node = loadMoreRef.current;
+    if (node === null || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setRenderLimit((current) => Math.min(current + RENDER_BATCH, props.visibleItems.length));
+        }
+      },
+      { rootMargin: "600px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [props.visibleItems.length, renderLimit]);
+
+  useEffect(
+    () => () => {
+      if (selectionFrameRef.current !== null) {
+        window.cancelAnimationFrame(selectionFrameRef.current);
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent): void => {
@@ -246,7 +286,7 @@ export function ItemWorkspace(props: ItemWorkspaceProps): React.JSX.Element {
       return;
     }
     const itemKey = workspaceItemKey(item);
-    if (!props.selectedPaths.includes(itemKey)) {
+    if (!props.selectedPaths.has(itemKey)) {
       props.onSelect(itemKey, { range: false, toggle: false });
     }
     setContextMenu(null);
@@ -277,14 +317,32 @@ export function ItemWorkspace(props: ItemWorkspaceProps): React.JSX.Element {
 
   const endSelection = (): void => {
     selectionDragArmedRef.current = false;
-    setSelectionBox(null);
+    selectionBoxRef.current = null;
+    if (selectionFrameRef.current !== null) {
+      window.cancelAnimationFrame(selectionFrameRef.current);
+      selectionFrameRef.current = null;
+      props.onBoxSelect(pendingBoxPathsRef.current);
+    }
+    pendingBoxPathsRef.current = [];
+    setSelectionBoxActive(false);
+  };
+
+  const queueBoxSelection = (paths: readonly string[]): void => {
+    pendingBoxPathsRef.current = paths;
+    if (selectionFrameRef.current !== null) return;
+    selectionFrameRef.current = window.requestAnimationFrame(() => {
+      selectionFrameRef.current = null;
+      props.onBoxSelect(pendingBoxPathsRef.current);
+    });
   };
 
   const updateBox = (event: React.PointerEvent<HTMLElement>): void => {
-    if (selectionBox === null) {
+    const current = selectionBoxRef.current;
+    if (current === null) {
       return;
     }
-    const next = { ...selectionBox, currentX: event.clientX, currentY: event.clientY };
+    const next = { ...current, currentX: event.clientX, currentY: event.clientY };
+    selectionBoxRef.current = next;
     if (!selectionDragArmedRef.current) {
       const movedX = Math.abs(next.currentX - next.startX);
       const movedY = Math.abs(next.currentY - next.startY);
@@ -292,15 +350,25 @@ export function ItemWorkspace(props: ItemWorkspaceProps): React.JSX.Element {
         return;
       }
       selectionDragArmedRef.current = true;
+      cardRectsRef.current = Array.from(
+        event.currentTarget.querySelectorAll<HTMLElement>(".item-card"),
+      ).flatMap((element) =>
+        element.dataset["itemPath"] === undefined
+          ? []
+          : [{ path: element.dataset["itemPath"], rect: element.getBoundingClientRect() }],
+      );
       event.currentTarget.setPointerCapture?.(event.pointerId);
     }
-    setSelectionBox(next);
-    const paths = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(".item-card"))
-      .filter((element) => intersects(next, element.getBoundingClientRect()))
-      .flatMap((element) =>
-        element.dataset["itemPath"] === undefined ? [] : [element.dataset["itemPath"]],
-      );
-    props.onBoxSelect(paths);
+    const selectionBox = selectionBoxElementRef.current;
+    if (selectionBox !== null) {
+      selectionBox.style.height = `${Math.abs(next.currentY - next.startY)}px`;
+      selectionBox.style.left = `${Math.min(next.startX, next.currentX)}px`;
+      selectionBox.style.top = `${Math.min(next.startY, next.currentY)}px`;
+      selectionBox.style.width = `${Math.abs(next.currentX - next.startX)}px`;
+    }
+    queueBoxSelection(
+      cardRectsRef.current.filter((card) => intersects(next, card.rect)).map((card) => card.path),
+    );
   };
 
   /** 右键菜单的启用/停用项：与卡片右下角开关同一行为——按右键那张卡片的当前状态取反，
@@ -459,12 +527,15 @@ export function ItemWorkspace(props: ItemWorkspaceProps): React.JSX.Element {
         }
         event.preventDefault();
         selectionDragArmedRef.current = false;
-        setSelectionBox({
+        selectionBoxRef.current = {
           currentX: event.clientX,
           currentY: event.clientY,
           startX: event.clientX,
           startY: event.clientY,
-        });
+        };
+        cardRectsRef.current = [];
+        pendingBoxPathsRef.current = [];
+        setSelectionBoxActive(true);
         props.onBoxSelect([]);
       }}
       onPointerMove={updateBox}
@@ -679,9 +750,9 @@ export function ItemWorkspace(props: ItemWorkspaceProps): React.JSX.Element {
             } as React.CSSProperties
           }
         >
-          {props.visibleItems.map((item) => {
+          {displayedItems.map((item) => {
             const itemKey = workspaceItemKey(item);
-            const selected = props.selectedPaths.includes(itemKey);
+            const selected = props.selectedPaths.has(itemKey);
             const location = itemLocation(item, props.categoryPath);
             const groupDropTarget = groupDropTargetPath === itemKey;
             return (
@@ -839,6 +910,8 @@ export function ItemWorkspace(props: ItemWorkspaceProps): React.JSX.Element {
                       <img
                         alt={`${item.name} 预览`}
                         className="item-preview-image"
+                        decoding="async"
+                        loading="lazy"
                         src={item.previewUrl}
                       />
                     )}
@@ -897,11 +970,17 @@ export function ItemWorkspace(props: ItemWorkspaceProps): React.JSX.Element {
                       loop
                       muted
                       playsInline
-                      preload="metadata"
+                      preload="none"
                       src={hoverVideoUrl(item) ?? undefined}
                     />
                   ) : item.previewUrl === null ? null : (
-                    <img alt="" className="item-preview-hover-image" src={item.previewUrl} />
+                    <img
+                      alt=""
+                      className="item-preview-hover-image"
+                      decoding="async"
+                      loading="lazy"
+                      src={item.previewUrl}
+                    />
                   )}
                 </span>
                 {renameState !== null && workspaceItemKey(renameState.item) === itemKey ? (
@@ -965,17 +1044,12 @@ export function ItemWorkspace(props: ItemWorkspaceProps): React.JSX.Element {
               </div>
             );
           })}
-          {selectionBox === null ? null : (
-            <span
-              className="selection-box"
-              style={{
-                height: Math.abs(selectionBox.currentY - selectionBox.startY),
-                left: Math.min(selectionBox.startX, selectionBox.currentX),
-                top: Math.min(selectionBox.startY, selectionBox.currentY),
-                width: Math.abs(selectionBox.currentX - selectionBox.startX),
-              }}
-            />
-          )}
+          {renderLimit < props.visibleItems.length ? (
+            <div aria-hidden="true" className="item-load-more" ref={loadMoreRef} />
+          ) : null}
+          {selectionBoxActive ? (
+            <span className="selection-box" ref={selectionBoxElementRef} />
+          ) : null}
         </section>
       )}
       {contextMenu === null ? null : (

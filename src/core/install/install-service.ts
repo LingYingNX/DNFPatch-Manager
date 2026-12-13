@@ -19,6 +19,7 @@ import type { InstallSourceError } from "./install-sources";
 import { createInstallationStateStore } from "./installation-state";
 import {
   prepareRelocateInstallations,
+  prepareRelocatePrefix,
   type RelocateInstallationRequest,
   type RelocateInstallationsPlan,
   relocateInstallations,
@@ -61,6 +62,10 @@ export interface InstallService {
   ): Promise<Result<DisableInstallItemsPlan, InstallServiceError>>;
   prepareRelocateMany(
     requests: readonly RelocateInstallationRequest[],
+  ): Promise<Result<RelocateInstallationsPlan, InstallServiceError>>;
+  prepareRelocatePrefix(
+    sourceRelativePath: string,
+    targetRelativePath: string,
   ): Promise<Result<RelocateInstallationsPlan, InstallServiceError>>;
   enableMany(
     items: readonly InstallItem[],
@@ -108,6 +113,8 @@ export function createInstallService(options: InstallServiceOptions): InstallSer
   return {
     prepareDisableMany: (items) => prepareDisableInstallItems(context, items),
     prepareRelocateMany: (requests) => prepareRelocateInstallations(context, requests),
+    prepareRelocatePrefix: (sourceRelativePath, targetRelativePath) =>
+      prepareRelocatePrefix(context, sourceRelativePath, targetRelativePath),
     enableMany: (items) => enableInstallItems(context, items),
     disableMany: (items) => disableInstallItems(context, items),
     enable(request) {

@@ -309,4 +309,18 @@ describe("recycle service", () => {
       items: [],
     });
   });
+
+  it("removes stale staging directories left by a previous failed empty", async () => {
+    const paths = await createRecycleFixture();
+    const stale = join(paths.dataRoot, "recycle-bin.empty-stale");
+    await mkdir(stale, { recursive: true });
+    await writeFile(join(stale, "orphan.npk"), "orphan");
+    const service = createRecycleService({ ...paths });
+
+    await expect(service.empty({ confirmed: true })).resolves.toEqual({
+      ok: true,
+      value: { removedCount: 0 },
+    });
+    await expect(access(stale)).rejects.toMatchObject({ code: "ENOENT" });
+  });
 });

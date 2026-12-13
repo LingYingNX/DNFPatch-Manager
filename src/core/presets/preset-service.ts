@@ -14,6 +14,7 @@ import type {
   RenamePresetRequest,
 } from "../../shared/preset-contracts";
 import { err, ok, type Result } from "../../shared/result";
+import type { FileTransactionStep } from "../filesystem/file-transaction";
 import type { InstallService, InstallServiceError } from "../install/install-service";
 import { type LibraryPathError, resolveLibraryPath } from "../paths/library-path";
 import {
@@ -49,6 +50,13 @@ export type PresetService = {
     request: AddItemsToPresetRequest,
   ) => Promise<Result<PresetSummary, PresetServiceError>>;
   readonly install: (id: string) => Promise<Result<PresetInstallResult, PresetServiceError>>;
+  readonly prepareRelocatePrefix: (
+    sourceRelativePath: string,
+    targetRelativePath: string,
+  ) => Promise<Result<{ readonly steps: readonly FileTransactionStep[] }, PresetServiceError>>;
+  readonly prepareRelocateMany: (
+    moves: readonly { readonly fromRelativePath: string; readonly toRelativePath: string }[],
+  ) => Promise<Result<{ readonly steps: readonly FileTransactionStep[] }, PresetServiceError>>;
 };
 
 type PresetServiceOptions = {
@@ -80,6 +88,21 @@ function normalizePath(relativePath: string): string {
 
 function referenceKey(relativePath: string): string {
   return normalizePath(relativePath).toLocaleLowerCase();
+}
+
+function relocateSubtreePath(
+  relativePath: string,
+  sourceRelativePath: string,
+  targetRelativePath: string,
+): string {
+  const path = normalizePath(relativePath);
+  const source = normalizePath(sourceRelativePath);
+  const target = normalizePath(targetRelativePath);
+  if (path.toLocaleLowerCase() === source.toLocaleLowerCase()) return target;
+  const prefix = `${source}\\`;
+  return path.toLocaleLowerCase().startsWith(prefix.toLocaleLowerCase())
+    ? win32.join(target, path.slice(source.length + 1))
+    : path;
 }
 
 function uniqueReferences(references: readonly PresetItemReference[]): PresetItemReference[] {
@@ -149,9 +172,11 @@ export function createPresetService(options: PresetServiceOptions): PresetServic
   const validateReferences = async (
     references: readonly PresetItemReference[],
   ): Promise<Result<PresetItemReference[], PresetServiceError>> => {
+    const resolvedReferences = await Promise.all(
+      uniqueReferences(references).map((reference) => resolveReference(reference, false)),
+    );
     const normalized: PresetItemReference[] = [];
-    for (const reference of uniqueReferences(references)) {
-      const resolved = await resolveReference(reference, false);
+    for (const resolved of resolvedReferences) {
       if (!resolved.ok) {
         return resolved;
       }
@@ -163,9 +188,11 @@ export function createPresetService(options: PresetServiceOptions): PresetServic
   const summarize = async (
     preset: PresetDto,
   ): Promise<Result<PresetSummary, PresetServiceError>> => {
+    const resolvedItems = await Promise.all(
+      preset.items.map((reference) => resolveReference(reference, true)),
+    );
     const missingPaths: string[] = [];
-    for (const reference of preset.items) {
-      const resolved = await resolveReference(reference, true);
+    for (const resolved of resolvedItems) {
       if (!resolved.ok) {
         return resolved;
       }
@@ -192,9 +219,11 @@ export function createPresetService(options: PresetServiceOptions): PresetServic
     async list() {
       const state = await readState();
       if (!state.ok) return state;
+      const summaryResults = await Promise.all(
+        state.value.presets.map((preset) => summarize(preset)),
+      );
       const summaries: PresetSummary[] = [];
-      for (const preset of state.value.presets) {
-        const summary = await summarize(preset);
+      for (const summary of summaryResults) {
         if (!summary.ok) return summary;
         summaries.push(summary.value);
       }
@@ -293,8 +322,10 @@ export function createPresetService(options: PresetServiceOptions): PresetServic
       if (!preset.ok) return preset;
       const existingItems: { kind: "patch"; relativePath: string }[] = [];
       const missingPaths: string[] = [];
-      for (const reference of preset.value.items) {
-        const resolved = await resolveReference(reference, true);
+      const resolvedItems = await Promise.all(
+        preset.value.items.map((reference) => resolveReference(reference, true)),
+      );
+      for (const resolved of resolvedItems) {
         if (!resolved.ok) return resolved;
         if (resolved.value.present) {
           existingItems.push(resolved.value.reference);
@@ -315,6 +346,76 @@ export function createPresetService(options: PresetServiceOptions): PresetServic
       return installed.ok
         ? ok({ installedCount: installed.value.installedCount, missingPaths })
         : installed;
+    },
+    async prepareRelocatePrefix(sourceRelativePath, targetRelativePath) {
+      const state = await readState();
+      if (!state.ok) return state;
+      let changed = false;
+      const presets = state.value.presets.map((preset) => ({
+        ...preset,
+        items: preset.items.map((item) => {
+          const relativePath = relocateSubtreePath(
+            item.relativePath,
+            sourceRelativePath,
+            targetRelativePath,
+          );
+          if (relativePath === item.relativePath) return item;
+          changed = true;
+          return { ...item, relativePath };
+        }),
+      }));
+      if (!changed) return ok({ steps: [] });
+      const next = { formatVersion: 1 as const, presets };
+      return ok({
+        steps: [
+          {
+            apply: async () => {
+              const written = await writeState(next);
+              if (!written.ok) throw new Error("Unable to relocate preset paths");
+            },
+            compensate: async () => {
+              const written = await writeState(state.value);
+              if (!written.ok) throw new Error("Unable to restore preset paths");
+            },
+          },
+        ],
+      });
+    },
+    async prepareRelocateMany(moves) {
+      const state = await readState();
+      if (!state.ok) return state;
+      const targets = new Map(
+        moves.map((move) => [
+          referenceKey(move.fromRelativePath),
+          normalizePath(move.toRelativePath),
+        ]),
+      );
+      let changed = false;
+      const presets = state.value.presets.map((preset) => ({
+        ...preset,
+        items: preset.items.map((item) => {
+          const relativePath = targets.get(referenceKey(item.relativePath));
+          if (relativePath === undefined || relativePath === item.relativePath) return item;
+          changed = true;
+          return { ...item, relativePath };
+        }),
+      }));
+      if (!changed) return ok({ steps: [] });
+      const next = { formatVersion: 1 as const, presets };
+      return ok({
+        steps: [
+          {
+            apply: async () => {
+              const written = await writeState(next);
+              if (!written.ok) throw new Error("Unable to relocate preset paths");
+            },
+            compensate: async () => {
+              const written = await writeState(state.value);
+              if (!written.ok) throw new Error("Unable to restore preset paths");
+            },
+          },
+        ],
+      });
     },
   };
 }

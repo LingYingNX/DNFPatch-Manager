@@ -108,6 +108,10 @@ export type VirtualGroupService = {
     readonly memberRelativePathReplacements?: readonly GroupMemberReplacement[];
     readonly relocations: readonly GroupRelocation[];
   }) => Promise<Result<VirtualGroupStatePlan, VirtualGroupServiceError>>;
+  readonly prepareSubtreeRelocation: (
+    sourceRelativePath: string,
+    targetRelativePath: string,
+  ) => Promise<Result<VirtualGroupStatePlan, VirtualGroupServiceError>>;
 };
 
 export type CreateVirtualGroupServiceOptions = {
@@ -124,6 +128,21 @@ function normalizeCategoryRelativePath(relativePath: string): string {
 
 function isSameRelativePath(left: string, right: string): boolean {
   return virtualGroupMemberPathKey(left) === virtualGroupMemberPathKey(right);
+}
+
+function relocateSubtreePath(
+  relativePath: string,
+  sourceRelativePath: string,
+  targetRelativePath: string,
+): string {
+  const normalized = normalizeVirtualGroupRelativePath(relativePath);
+  const source = normalizeVirtualGroupRelativePath(sourceRelativePath);
+  const target = normalizeVirtualGroupRelativePath(targetRelativePath);
+  if (normalized.toLocaleLowerCase() === source.toLocaleLowerCase()) return target;
+  const prefix = `${source}\\`;
+  return normalized.toLocaleLowerCase().startsWith(prefix.toLocaleLowerCase())
+    ? win32.join(target, normalized.slice(source.length + 1))
+    : normalized;
 }
 
 function statesMatch(left: VirtualGroupsState, right: VirtualGroupsState): boolean {
@@ -521,5 +540,31 @@ export function createVirtualGroupService(
       return prepareUpdates({ memberRelativePathsToRemove: [], relocations: [relocation] });
     },
     prepareUpdates,
+    prepareSubtreeRelocation(sourceRelativePath, targetRelativePath) {
+      return mutationMutex.runExclusive(async () => {
+        const state = await list();
+        if (!state.ok) return state;
+        let changed = false;
+        const groups = state.value.groups.map((group) => {
+          const categoryRelativePath = relocateSubtreePath(
+            group.categoryRelativePath,
+            sourceRelativePath,
+            targetRelativePath,
+          );
+          const memberRelativePaths = group.memberRelativePaths.map((member) =>
+            relocateSubtreePath(member, sourceRelativePath, targetRelativePath),
+          );
+          if (
+            categoryRelativePath !== group.categoryRelativePath ||
+            memberRelativePaths.some((member, index) => member !== group.memberRelativePaths[index])
+          ) {
+            changed = true;
+          }
+          return { ...group, categoryRelativePath, memberRelativePaths };
+        });
+        if (!changed) return ok({ steps: [] });
+        return prepareStateWrite(state.value, { formatVersion: 1, groups });
+      });
+    },
   };
 }

@@ -3,6 +3,7 @@ import { win32 } from "node:path";
 import { type BrowserWindow, ipcMain, shell } from "electron";
 import type { ZodType } from "zod";
 import { createCategoryDeleteService } from "../../core/application/category-delete-service";
+import { createCategoryRelocationService } from "../../core/application/category-relocation-service";
 import {
   createLibraryLifecycleService,
   dissolveGroupLifecycle,
@@ -16,11 +17,14 @@ import {
   createInstallationStateStore,
   readInstallationState,
 } from "../../core/install/installation-state";
+import { createCategoryCommands } from "../../core/library/category-commands";
 import { createCategoryOrderService } from "../../core/library/category-order-service";
 import { createCategoryStyleService } from "../../core/library/category-style-service";
 import { createLibraryCommands } from "../../core/library/library-commands";
 import { scanCategory, scanGroup } from "../../core/library/scanner";
 import { resolveLibraryPath } from "../../core/paths/library-path";
+import { createPresetService } from "../../core/presets/preset-service";
+import { createPresetStateStore } from "../../core/presets/preset-state";
 import { createPreviewService } from "../../core/previews/preview-service";
 import { createPreviewStateStore } from "../../core/previews/preview-state";
 import { createRecycleService } from "../../core/recycle/recycle-service";
@@ -48,13 +52,14 @@ import {
 } from "../../shared/ipc-contracts";
 import { isLibraryPatchPath } from "../../shared/library-patch-extensions";
 import type { AppPaths } from "../app-paths";
+import { createScanCache } from "../library/scan-cache";
 import {
   collectMissingVideoPreviews,
   createVideoPreviewScheduler,
 } from "../library/video-preview-scheduler";
 import { apiError, toApiResult } from "./api-result";
 import { registerAppearanceIpc } from "./appearance-ipc";
-import { registerCategoryCommandIpc } from "./category-command-ipc";
+import { pinCurrentSiblingOrder, registerCategoryCommandIpc } from "./category-command-ipc";
 import { registerCategoryStyleIpc } from "./category-style-ipc";
 import { registerCategoryTransferIpc } from "./category-transfer-ipc";
 import {
@@ -145,6 +150,10 @@ export async function registerIpc(
   // 随 extraResources 打在 <应用根>\resources\tools\bink2nvenc，需把 resourcesPath
   // 一并作为搜索根（开发模式下该目录不存在，探测自然跳过）。
   const videoToolRoots = [win32.dirname(paths.libraryRoot), process.resourcesPath];
+  const scanCache = createScanCache(paths.libraryRoot);
+  if (typeof window.once === "function") {
+    window.once("closed", () => scanCache.dispose());
+  }
 
   // 手动复制进库的 .bk2 不经过导入 IPC，只在扫描后发现缺预览时后台补生成。
   // 导入与扫描共用同一个串行调度器：转换器进程可能驻留，不允许两批并发。
@@ -160,17 +169,36 @@ export async function registerIpc(
       }
     },
   });
-  registerCategoryTransferIpc({
-    categoryOrder,
-    categoryStyle,
-    paths,
-    enqueueVideoPreviews: (relativePaths) => videoPreviewScheduler.schedule(relativePaths),
-  });
   registerCategoryStyleIpc(categoryStyle);
 
   const mutationMutex = createAsyncMutex();
   const binding = await registerGameDirectoryIpc(window, paths, mutationMutex, groups);
   const { getInstallService } = binding;
+  const presetService = createPresetService({
+    getInstallService: () => {
+      const result = getInstallService();
+      return result.ok ? result : { ok: false, error: { code: result.error.code } };
+    },
+    libraryRoot: paths.libraryRoot,
+    store: createPresetStateStore(win32.join(paths.dataRoot, "presets.json")),
+  });
+  const categoryRelocation = createCategoryRelocationService({
+    commands: createCategoryCommands(paths.libraryRoot),
+    groups,
+    previews,
+    presets: presetService,
+    categoryOrder,
+    categoryStyle,
+    getInstallService,
+  });
+  registerCategoryTransferIpc({
+    categoryOrder,
+    categoryStyle,
+    mutationMutex,
+    paths,
+    relocateCategory: async (request) => toApiResult(await categoryRelocation.move(request)),
+    enqueueVideoPreviews: (relativePaths) => videoPreviewScheduler.schedule(relativePaths),
+  });
   const categoryDelete = createCategoryDeleteService({
     groups,
     libraryRoot: paths.libraryRoot,
@@ -183,6 +211,7 @@ export async function registerIpc(
             libraryRoot: paths.libraryRoot,
             install: install.value,
             previews,
+            presets: presetService,
             recycle,
           }).recycleMany(items)
         : await recycle.recycleMany(items);
@@ -197,29 +226,49 @@ export async function registerIpc(
         const styleResult = await categoryStyle.remove(request.relativePath);
         return styleResult.ok ? result : toApiResult(styleResult);
       }),
+    renameCategory: (request) =>
+      mutationMutex.runExclusive(async () => {
+        await pinCurrentSiblingOrder(
+          paths,
+          categoryOrder,
+          win32.dirname(request.relativePath) === "." ? "" : win32.dirname(request.relativePath),
+        );
+        return toApiResult(await categoryRelocation.rename(request));
+      }),
     paths,
     categoryOrder,
     categoryStyle,
+    mutationMutex,
   });
-  registerPresetIpc({ getInstallService, mutationMutex, paths });
+  registerPresetIpc({ service: presetService, mutationMutex });
   registerAppearanceIpc({ binding, mutationMutex, wallpaper, window });
   registerPreviewIpc({ libraryRoot: paths.libraryRoot, mutationMutex, previews, window });
 
   register(IPC_CHANNELS.scan, ScanRequestSchema, async (request) => {
-    const savedOrders = await categoryOrder.getAll();
-    if (!savedOrders.ok && !recoveryState.readOnly) {
-      return { ok: false, error: apiError(savedOrders.error.code) };
-    }
-    const [scanned, installation, previewState, groupState] = await Promise.all([
-      scanCategory(paths.libraryRoot, request.relativePath, {
-        includeDescendants: request.includeDescendants,
-        savedOrders: savedOrders.ok ? savedOrders.value : {},
-        groups,
-      }),
+    const [savedOrders, installation, previewState, groupState] = await Promise.all([
+      categoryOrder.getAll(),
       readInstallationState(installationStore),
       previews.read(),
       groups.list(),
     ]);
+    if (!savedOrders.ok && !recoveryState.readOnly) {
+      return { ok: false, error: apiError(savedOrders.error.code) };
+    }
+    const groupsForScan = groupState.ok ? groupState.value : null;
+    const scanKey = JSON.stringify({
+      relativePath: request.relativePath,
+      includeDescendants: request.includeDescendants,
+      savedOrders: savedOrders.ok ? savedOrders.value : {},
+      groups: groupsForScan,
+    });
+    const scanned = await scanCache.getOrLoad(scanKey, () =>
+      scanCategory(paths.libraryRoot, request.relativePath, {
+        includeDescendants: request.includeDescendants,
+        savedOrders: savedOrders.ok ? savedOrders.value : {},
+        ...(groupsForScan === null ? {} : { groupsState: groupsForScan }),
+        ...(groupsForScan === null ? { groups } : {}),
+      }),
+    );
     if (!scanned.ok) {
       return toApiResult(scanned);
     }
@@ -238,7 +287,14 @@ export async function registerIpc(
         : [],
     );
     // 扫描不等待补生成：转换在后台串行跑，完成后推送事件让渲染进程重新扫描。
-    videoPreviewScheduler.schedule(collectMissingVideoPreviews(scanned.value.patches));
+    // 根目录的「全部」快照包含整个库，不能因此把全库缺预览的 BK2 一次性排队；
+    // 只处理库根直属文件，子目录里的补丁等用户点进对应分类再生成。
+    const missingPreviews = collectMissingVideoPreviews(scanned.value.patches);
+    videoPreviewScheduler.schedule(
+      request.relativePath === ""
+        ? missingPreviews.filter((relativePath) => !relativePath.includes("\\"))
+        : missingPreviews,
+    );
     const installed = decorateSnapshotWithInstallation(
       scanned.value,
       installation.ok ? installation.value.state : emptyInstallationState(),
@@ -336,7 +392,15 @@ export async function registerIpc(
     }),
   );
 
-  registerMoveIpc({ getInstallService, groups, mutationMutex, paths, previews, recycle });
+  registerMoveIpc({
+    getInstallService,
+    groups,
+    mutationMutex,
+    paths,
+    previews,
+    presets: presetService,
+    recycle,
+  });
 
   register(IPC_CHANNELS.recycleItem, RecycleRequestSchema, (request) =>
     mutationMutex.runExclusive(async () => {
@@ -347,6 +411,7 @@ export async function registerIpc(
           libraryRoot: paths.libraryRoot,
           install: install.value,
           previews,
+          presets: presetService,
           recycle,
         });
         const result = await lifecycle.recycle(request);
@@ -370,6 +435,7 @@ export async function registerIpc(
             libraryRoot: paths.libraryRoot,
             install: install.value,
             previews,
+            presets: presetService,
             recycle,
           }).recycleMany(request.items)
         : await recycle.recycleMany(request.items);

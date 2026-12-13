@@ -12,7 +12,7 @@ type AutoUpdater = import("electron-updater").NsisUpdater;
 // electron-updater 只有 CommonJS 入口，且实例化时要读 app.getVersion()，
 // 所以必须用 createRequire 且在打包环境里惰性加载。
 const requireCjs = createRequire(import.meta.url);
-const GITHUB_RELEASE_API = "https://api.github.com/repos/LingYingNX/DNFPatch-Manager/releases/tags";
+const GITHUB_RELEASE_API = "https://api.github.com/repos/LingYingNX/DNFguanliqi/releases/tags";
 
 const loadAutoUpdater = (): AutoUpdater =>
   (requireCjs("electron-updater") as typeof import("electron-updater")).autoUpdater as AutoUpdater;

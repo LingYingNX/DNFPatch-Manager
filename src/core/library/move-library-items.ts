@@ -13,6 +13,7 @@ import {
   type VirtualGroupServiceError,
 } from "../groups/group-service";
 import type { LibraryPathError } from "../paths/library-path";
+import type { PresetService } from "../presets/preset-service";
 import {
   type MoveLibraryItemError,
   type MoveLibraryItemPlan,
@@ -45,6 +46,7 @@ export type MoveLibraryItemsOverrides = {
   readonly dataRoot?: DataRoot;
   readonly groups?: VirtualGroupService;
   readonly movePath?: MovePath;
+  readonly presets?: PresetService;
 };
 
 export type MoveLibraryItemsPlan = {
@@ -134,8 +136,23 @@ export async function prepareMoveLibraryItems(
     relocations: plannedMoves.flatMap((plan) => plan.groupStateUpdate.relocations),
   });
   if (!statePlan.ok) return statePlan;
+  const presetPlan = overrides.presets
+    ? await overrides.presets.prepareRelocateMany(
+        plannedMoves.flatMap((plan) =>
+          plan.fileSourceRelativePaths.map((fromRelativePath, index) => ({
+            fromRelativePath,
+            toRelativePath: plan.fileTargetRelativePaths[index] ?? fromRelativePath,
+          })),
+        ),
+      )
+    : ok({ steps: [] });
+  if (!presetPlan.ok) return presetPlan;
   return ok({
     relativePaths: plannedMoves.map((plan) => plan.relativePath),
-    steps: [...plannedMoves.flatMap((plan) => plan.steps), ...statePlan.value.steps],
+    steps: [
+      ...plannedMoves.flatMap((plan) => plan.steps),
+      ...statePlan.value.steps,
+      ...presetPlan.value.steps,
+    ],
   });
 }

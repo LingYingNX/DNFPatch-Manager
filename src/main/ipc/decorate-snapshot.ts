@@ -17,18 +17,18 @@ export function decorateSnapshotWithInstallation(
   state: InstallationState,
   groupMemberPaths: GroupMemberPaths = new Map(),
 ): CategorySnapshot {
-  const enabledPaths = new Set(state.records.map((record) => record.sourceRelativePath));
+  const enabledPathKeys = new Set(
+    state.records.map((record) => pathKey(record.sourceRelativePath)),
+  );
   return {
     ...snapshot,
     patches: snapshot.patches.map((patch) => ({
       ...patch,
-      enabled: enabledPaths.has(patch.relativePath),
+      enabled: enabledPathKeys.has(pathKey(patch.relativePath)),
     })),
     groups: snapshot.groups.map((group) => {
       const members = groupMemberPaths.get(group.id) ?? [];
-      const enabledCount = members.filter((member) =>
-        [...enabledPaths].some((enabled) => pathKey(enabled) === pathKey(member)),
-      ).length;
+      const enabledCount = members.filter((member) => enabledPathKeys.has(pathKey(member))).length;
       return { ...group, enabled: members.length > 0 && enabledCount === members.length };
     }),
   };
@@ -38,10 +38,12 @@ export function decorateGroupSnapshotWithInstallation(
   snapshot: GroupSnapshot,
   state: InstallationState,
 ): GroupSnapshot {
-  const enabledPaths = new Set(state.records.map((record) => record.sourceRelativePath));
+  const enabledPathKeys = new Set(
+    state.records.map((record) => pathKey(record.sourceRelativePath)),
+  );
   const patches = snapshot.patches.map((patch) => ({
     ...patch,
-    enabled: enabledPaths.has(patch.relativePath),
+    enabled: enabledPathKeys.has(pathKey(patch.relativePath)),
   }));
   return {
     ...snapshot,
@@ -69,17 +71,17 @@ export function decorateSnapshotWithPreviews(
       videoPreviewUrl: patch.videoPreviewUrl ?? null,
     });
   }
+  const groupPreviewAssets = new Map<string, string>();
+  for (const binding of state.bindings) {
+    if (binding.state === "active" && binding.kind === "group" && "groupId" in binding) {
+      groupPreviewAssets.set(binding.groupId, binding.assetName);
+    }
+  }
   const groups: GroupItem[] = [];
   for (const group of snapshot.groups) {
-    const binding = state.bindings.find(
-      (candidate) =>
-        candidate.state === "active" &&
-        candidate.kind === "group" &&
-        "groupId" in candidate &&
-        candidate.groupId === group.id,
-    );
-    if (binding !== undefined) {
-      const url = assets.url(binding.assetName);
+    const assetName = groupPreviewAssets.get(group.id);
+    if (assetName !== undefined) {
+      const url = assets.url(assetName);
       if (!url.ok) return err(url.error);
       groups.push({ ...group, previewUrl: url.value });
       continue;

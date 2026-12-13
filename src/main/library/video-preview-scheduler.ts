@@ -7,6 +7,8 @@ import {
   type VideoPreviewTools,
 } from "./video-preview-generator";
 
+const MAX_PENDING_PER_SCHEDULE = 20;
+
 /**
  * 扫描期补生成 BK2 预览的调度器。
  *
@@ -108,9 +110,11 @@ export function createVideoPreviewScheduler(
 
   return {
     schedule(relativePaths) {
-      const pending = relativePaths.filter(
-        (relativePath) => !attempted.has(relativePath) && !inFlight.has(relativePath),
-      );
+      // 每次最多排队 20 个：下一次扫描会继续取剩余的，避免进入大分类时一次性
+      // 把几百个 BK2 的复制与转码全部压到串行队列里。
+      const pending = relativePaths
+        .filter((relativePath) => !attempted.has(relativePath) && !inFlight.has(relativePath))
+        .slice(0, MAX_PENDING_PER_SCHEDULE);
       if (pending.length === 0) return;
       for (const relativePath of pending) inFlight.add(relativePath);
       // 全局串行：转换器进程可能驻留，不允许两批并发。

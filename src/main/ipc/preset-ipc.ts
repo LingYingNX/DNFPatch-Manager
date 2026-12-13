@@ -1,9 +1,7 @@
-import { win32 } from "node:path";
 import { ipcMain } from "electron";
 import type { ZodType } from "zod";
 import type { AsyncMutex } from "../../core/concurrency/async-mutex";
-import { createPresetService } from "../../core/presets/preset-service";
-import { createPresetStateStore } from "../../core/presets/preset-state";
+import type { PresetService } from "../../core/presets/preset-service";
 import { type ApiResult, IPC_CHANNELS } from "../../shared/ipc-contracts";
 import {
   AddItemsToPresetRequestSchema,
@@ -12,9 +10,7 @@ import {
   InstallPresetRequestSchema,
   RenamePresetRequestSchema,
 } from "../../shared/preset-contracts";
-import type { AppPaths } from "../app-paths";
 import { toApiResult } from "./api-result";
-import type { GameDirectoryBinding } from "./game-directory-ipc";
 import { createValidatedHandler } from "./validated-handler";
 
 function register<T, U>(
@@ -28,25 +24,11 @@ function register<T, U>(
 }
 
 type PresetIpcOptions = {
-  readonly getInstallService: GameDirectoryBinding["getInstallService"];
+  readonly service: PresetService;
   readonly mutationMutex: AsyncMutex;
-  readonly paths: AppPaths;
 };
 
-export function registerPresetIpc({
-  getInstallService,
-  mutationMutex,
-  paths,
-}: PresetIpcOptions): void {
-  const service = createPresetService({
-    getInstallService: () => {
-      const result = getInstallService();
-      return result.ok ? result : { ok: false, error: { code: result.error.code } };
-    },
-    libraryRoot: paths.libraryRoot,
-    store: createPresetStateStore(win32.join(paths.dataRoot, "presets.json")),
-  });
-
+export function registerPresetIpc({ service, mutationMutex }: PresetIpcOptions): void {
   ipcMain.removeHandler(IPC_CHANNELS.presetsList);
   ipcMain.handle(IPC_CHANNELS.presetsList, async () => toApiResult(await service.list()));
 

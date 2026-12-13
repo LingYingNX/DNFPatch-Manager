@@ -1,18 +1,19 @@
 import { spawn } from "node:child_process";
 import { copyFile, mkdir, mkdtemp, open, readdir, rm, stat } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { win32 } from "node:path";
 import { copyFileAtomic } from "../../core/filesystem/copy-file-atomic";
 import { findMatchingPreview } from "../../core/library/library-preview";
 import { resolveLibraryPath } from "../../core/paths/library-path";
+import { normalizedPathKey } from "../../core/paths/relative-path";
 import type { LibraryRoot } from "../app-paths";
 
 /**
  * BK2（Bink 2）预览生成：导入补丁后尽力调用用户本机已有的外部工具，生成
  * 同名 JPG 静态封面（中间帧）与同名 MP4（卡片悬停播放）。
  *
- * 刻意不随包分发任何 Bink / FFmpeg 二进制：RAD 官方许可禁止再分发，NVENC 工具包
- * 也受 GPL-3.0 与 Unreal 许可约束，只在运行时探测用户机器上已安装/已解压的工具；
+ * 转换器二进制由 `build.extraResources` 随安装包分发；源码仓库不提交
+ * `tools/bink2nvenc/`。运行时仍支持环境变量、应用目录与 PATH 覆盖自定义安装位置；
  * 探测不到或转换失败时静默跳过，不影响导入本身。
  *
  * 已知坑（实测）：
@@ -34,7 +35,7 @@ export type Bink2Header = {
   readonly frameRate: number;
 };
 
-/** 读取 BK2 头部：魔数 `KB2n`、帧数 u8@8、宽 u32@20、高 u32@24、帧率 u32@28。 */
+/** 读取 BK2 头部：魔数 `KB2n`、帧数 u32@8、宽 u32@20、高 u32@24、帧率分子/分母 u32@28/32。 */
 export async function readBink2Header(filePath: string): Promise<Bink2Header | null> {
   let handle: Awaited<ReturnType<typeof open>> | undefined;
   try {
@@ -42,10 +43,13 @@ export async function readBink2Header(filePath: string): Promise<Bink2Header | n
     const buffer = Buffer.alloc(40);
     const { bytesRead } = await handle.read(buffer, 0, 40, 0);
     if (bytesRead < 40 || buffer.toString("latin1", 0, 4) !== "KB2n") return null;
-    const frameCount = buffer.readUInt8(8);
+    const frameCount = buffer.readUInt32LE(8);
     const width = buffer.readUInt32LE(20);
     const height = buffer.readUInt32LE(24);
-    const frameRate = buffer.readUInt32LE(28);
+    const frameRateNumerator = buffer.readUInt32LE(28);
+    const frameRateDivisor = buffer.readUInt32LE(32);
+    const frameRate =
+      frameRateDivisor === 0 ? frameRateNumerator : frameRateNumerator / frameRateDivisor;
     if (frameCount === 0 || width === 0 || height === 0) return null;
     return { frameCount, width, height, frameRate: frameRate === 0 ? 60 : frameRate };
   } catch {
@@ -91,29 +95,6 @@ async function findInDirectories(
   return null;
 }
 
-/** 递归查找 `bink2nvenc.exe`，用于定位用户自行解压的 NVENC 工具包目录。 */
-async function findToolDirectory(
-  depth: number,
-  names: readonly string[],
-  directories: readonly string[],
-): Promise<string | null> {
-  for (const directory of directories) {
-    const direct = await findInDirectories(names, [directory]);
-    if (direct !== null) return directory;
-  }
-  if (depth <= 0) return null;
-  for (const directory of directories) {
-    const entries = await readdir(directory, { withFileTypes: true }).catch(() => []);
-    const children = entries
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => win32.join(directory, entry.name));
-    if (children.length === 0) continue;
-    const found = await findToolDirectory(depth - 1, names, children);
-    if (found !== null) return found;
-  }
-  return null;
-}
-
 export type VideoPreviewTools = {
   /** `bink2nvenc.exe`：全分辨率 MP4 硬件编码器，播放素材来源。 */
   readonly nvenc: string | null;
@@ -129,8 +110,8 @@ const RAD_VIDEO_ENV = "DNF_RADVIDEO";
 const FFMPEG_ENV = "DNF_FFMPEG";
 
 /**
- * 探测本机可用的转换工具：环境变量 → 调用方给定的应用目录（`tools/`）→ PATH →
- * 桌面/下载里用户自行解压的 NVENC 工具包。
+ * 探测本机可用的转换工具：环境变量 → 调用方给定的应用目录（`tools/`）→ PATH。
+ * 不搜索桌面/下载等用户可写目录，避免把同名恶意 exe 当成转换器执行。
  */
 export async function resolveVideoPreviewTools(
   searchRoots: readonly string[] = [],
@@ -141,14 +122,11 @@ export async function resolveVideoPreviewTools(
     win32.join(root, "tools"),
     root,
   ]);
-  const desktop = win32.join(homedir(), "Desktop");
-
   const customNvenc = process.env[NVENC_ENV];
   const nvenc =
     customNvenc !== undefined && (await isFile(customNvenc))
       ? customNvenc
-      : ((await findInDirectories(NVENC_NAMES, [...toolDirectories, ...pathDirectories])) ??
-        (await findToolDirectory(2, NVENC_NAMES, [desktop, win32.join(homedir(), "Downloads")])));
+      : await findInDirectories(NVENC_NAMES, [...toolDirectories, ...pathDirectories]);
 
   // radvideo64.exe 与 ffmpeg.exe 通常与 bink2nvenc.exe 同目录，先在同目录找一次。
   const bundledDirectories =
@@ -158,21 +136,21 @@ export async function resolveVideoPreviewTools(
   const radVideo =
     customRad !== undefined && (await isFile(customRad))
       ? customRad
-      : ((await findInDirectories(RAD_VIDEO_NAMES, [
+      : await findInDirectories(RAD_VIDEO_NAMES, [
           ...bundledDirectories,
           ...toolDirectories,
           ...pathDirectories,
-        ])) ?? (await findToolDirectory(2, RAD_VIDEO_NAMES, [desktop])));
+        ]);
 
   const customFfmpeg = process.env[FFMPEG_ENV];
   const ffmpeg =
     customFfmpeg !== undefined && (await isFile(customFfmpeg))
       ? customFfmpeg
-      : ((await findInDirectories(FFMPEG_NAMES, [
+      : await findInDirectories(FFMPEG_NAMES, [
           ...bundledDirectories,
           ...toolDirectories,
           ...pathDirectories,
-        ])) ?? (await findToolDirectory(2, FFMPEG_NAMES, [desktop])));
+        ]);
 
   return { nvenc, radVideo, ffmpeg };
 }
@@ -475,12 +453,20 @@ const NVENC_PROFILE: H264EncoderProfile = {
   qualityArgs: ["-preset", "p7", "-cq", "1"],
 };
 
-/**
- * 探测 `ffmpeg -encoders` 输出并选档；探测失败时保守回落 libx264 档。
- */
-export async function resolveH264EncoderProfile(ffmpeg: string): Promise<H264EncoderProfile> {
-  const listing = await new Promise<string>((resolve) => {
+const ENCODER_PROBE_TIMEOUT_MS = 5_000;
+const encoderProfileCache = new Map<string, Promise<H264EncoderProfile>>();
+
+function probeH264EncoderProfile(ffmpeg: string): Promise<H264EncoderProfile> {
+  return new Promise((resolve) => {
     let child: ReturnType<typeof spawn>;
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (listing: string): void => {
+      if (settled) return;
+      settled = true;
+      if (timer !== undefined) clearTimeout(timer);
+      resolve(parseEncoderProfile(listing));
+    };
     try {
       child = spawn(ffmpeg, ["-hide_banner", "-encoders"], {
         stdio: ["ignore", "pipe", "ignore"],
@@ -488,17 +474,34 @@ export async function resolveH264EncoderProfile(ffmpeg: string): Promise<H264Enc
       });
     } catch {
       // spawn 会同步抛 EINVAL（如不可执行格式）；异步 error 走下面的 handler。
-      resolve("");
+      finish("");
       return;
     }
     let output = "";
-    child.on("error", () => resolve(""));
+    child.on("error", () => finish(""));
     child.stdout?.on("data", (chunk: Buffer) => {
       output += chunk.toString();
     });
-    child.on("close", () => resolve(output));
+    child.on("close", () => finish(output));
+    timer = setTimeout(() => {
+      child.kill();
+      finish("");
+    }, ENCODER_PROBE_TIMEOUT_MS);
   });
-  return parseEncoderProfile(listing);
+}
+
+/**
+ * 探测 `ffmpeg -encoders` 输出并选档；探测失败时保守回落 libx264 档。
+ * 同一 ffmpeg 文件按大小与 mtime 缓存，避免每个 BK2 都重新启动一次探测进程。
+ */
+export async function resolveH264EncoderProfile(ffmpeg: string): Promise<H264EncoderProfile> {
+  const metadata = await stat(ffmpeg).catch(() => null);
+  const key = `${normalizedPathKey(ffmpeg)}:${metadata?.size ?? 0}:${metadata?.mtimeMs ?? 0}`;
+  const cached = encoderProfileCache.get(key);
+  if (cached !== undefined) return cached;
+  const pending = probeH264EncoderProfile(ffmpeg);
+  encoderProfileCache.set(key, pending);
+  return pending;
 }
 
 /** 按 `-encoders` 文本输出选档：libx264 优先、h264_nvenc 兜底，都没有则回落 libx264 档。 */
@@ -560,8 +563,10 @@ export async function generateVideoPreview(
   try {
     // bink2nvenc 只认 ASCII 路径，而补丁库路径通常含中文，因此统一在 ASCII 工作
     // 目录里转换，产物最后再搬回库目录。
-    const asciiInput = win32.join(workspace, "input.bk2");
-    await copyFile(sourcePath, asciiInput);
+    const asciiInput = isAsciiOnly(sourcePath) ? sourcePath : win32.join(workspace, "input.bk2");
+    if (asciiInput !== sourcePath) {
+      await copyFile(sourcePath, asciiInput);
+    }
 
     // 1) 播放素材：全分辨率 H.264。优先 `BinkConv /Z2000` + ffmpeg 压黑底，NVENC 兜底。
     if (

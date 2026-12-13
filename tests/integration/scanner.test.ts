@@ -189,6 +189,7 @@ describe("real library scanner", () => {
         name: "Buff",
         relativePath: "Buff",
         patchCount: 2,
+        groupCount: 1,
         childCategories: [],
       },
     ]);

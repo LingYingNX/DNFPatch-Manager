@@ -31,6 +31,7 @@ export type ChildCategory = {
   readonly name: string;
   readonly relativePath: string;
   readonly patchCount: number;
+  readonly groupCount?: number | undefined;
   readonly childCategories: readonly ChildCategory[];
 };
 
@@ -39,6 +40,7 @@ export const ChildCategorySchema: z.ZodType<ChildCategory> = z.lazy(() =>
     name: z.string(),
     relativePath: z.string(),
     patchCount: z.number().int().nonnegative(),
+    groupCount: z.number().int().nonnegative().optional(),
     childCategories: z.array(ChildCategorySchema),
   }),
 );

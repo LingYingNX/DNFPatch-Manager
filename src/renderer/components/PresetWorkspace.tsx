@@ -1,5 +1,5 @@
 import { FileWarning, Layers, Pencil, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { pathKey } from "../../shared/path-key";
 import type { PresetSummary } from "../../shared/preset-contracts";
 import type { WorkspaceItem } from "../workspace/model";
@@ -17,14 +17,12 @@ type PresetWorkspaceProps = {
   readonly workspaceLoading: boolean;
 };
 
-function isPresetEnabled(preset: PresetSummary, workspaceItems: readonly WorkspaceItem[]): boolean {
+function isPresetEnabled(
+  preset: PresetSummary,
+  enabledByPath: ReadonlyMap<string, boolean>,
+): boolean {
   if (preset.items.length === 0 || preset.missingPaths.length > 0) return false;
 
-  const enabledByPath = new Map(
-    workspaceItems.flatMap((item) =>
-      item.kind === "patch" ? [[pathKey(item.relativePath), item.enabled] as const] : [],
-    ),
-  );
   return preset.items.every((item) => enabledByPath.get(pathKey(item.relativePath)) === true);
 }
 
@@ -41,6 +39,15 @@ export function PresetWorkspace({
 }: PresetWorkspaceProps): React.JSX.Element {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selectedPreset = presets.find((preset) => preset.id === selectedId) ?? null;
+  const enabledByPath = useMemo(
+    () =>
+      new Map(
+        workspaceItems.flatMap((item) =>
+          item.kind === "patch" ? [[pathKey(item.relativePath), item.enabled] as const] : [],
+        ),
+      ),
+    [workspaceItems],
+  );
 
   useEffect(() => {
     if (selectedId !== null && selectedPreset === null) {
@@ -68,7 +75,7 @@ export function PresetWorkspace({
           <section className="preset-list" aria-label="本地预设列表">
             {presets.map((preset) => {
               const busy = busyKey === preset.id;
-              const enabled = isPresetEnabled(preset, workspaceItems);
+              const enabled = isPresetEnabled(preset, enabledByPath);
               return (
                 <article
                   className="preset-row"

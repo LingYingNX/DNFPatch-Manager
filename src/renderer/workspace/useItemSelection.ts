@@ -7,13 +7,17 @@ export type SelectionModifiers = {
 };
 
 export function useItemSelection(items: readonly WorkspaceItem[]) {
-  const [selectedPaths, setSelectedPaths] = useState<readonly string[]>([]);
+  const [selectedPaths, setSelectedPaths] = useState<ReadonlySet<string>>(new Set());
   const [anchorPath, setAnchorPath] = useState<string | null>(null);
   const itemPaths = useMemo(() => items.map(workspaceItemKey), [items]);
 
   useEffect(() => {
-    setSelectedPaths((current) => current.filter((path) => itemPaths.includes(path)));
-    setAnchorPath((current) => (current !== null && itemPaths.includes(current) ? current : null));
+    const itemPathSet = new Set(itemPaths);
+    setSelectedPaths((current) => {
+      const next = new Set([...current].filter((path) => itemPathSet.has(path)));
+      return next.size === current.size ? current : next;
+    });
+    setAnchorPath((current) => (current !== null && itemPathSet.has(current) ? current : null));
   }, [itemPaths]);
 
   const selectItem = (path: string, modifiers: SelectionModifiers): void => {
@@ -23,41 +27,45 @@ export function useItemSelection(items: readonly WorkspaceItem[]) {
       if (anchorIndex >= 0 && targetIndex >= 0) {
         const start = Math.min(anchorIndex, targetIndex);
         const end = Math.max(anchorIndex, targetIndex);
-        setSelectedPaths(itemPaths.slice(start, end + 1));
+        setSelectedPaths(new Set(itemPaths.slice(start, end + 1)));
         return;
       }
     }
 
     if (modifiers.toggle) {
       setSelectedPaths((current) => {
-        if (current.includes(path)) {
-          const next = current.filter((selectedPath) => selectedPath !== path);
-          setAnchorPath(next.at(-1) ?? null);
+        if (current.has(path)) {
+          const next = new Set(current);
+          next.delete(path);
+          setAnchorPath([...next].at(-1) ?? null);
           return next;
         }
         setAnchorPath(path);
-        return [...current, path];
+        const next = new Set(current);
+        next.add(path);
+        return next;
       });
       return;
     }
 
-    setSelectedPaths([path]);
+    setSelectedPaths(new Set([path]));
     setAnchorPath(path);
   };
 
   const selectBox = (paths: readonly string[]): void => {
-    const next = itemPaths.filter((path) => paths.includes(path));
-    setSelectedPaths(next);
+    const pathSet = new Set(paths);
+    const next = itemPaths.filter((path) => pathSet.has(path));
+    setSelectedPaths(new Set(next));
     setAnchorPath(next.at(-1) ?? null);
   };
 
   return {
     clearSelection: () => {
-      setSelectedPaths([]);
+      setSelectedPaths(new Set());
       setAnchorPath(null);
     },
     selectBox,
-    selectedItems: items.filter((item) => selectedPaths.includes(workspaceItemKey(item))),
+    selectedItems: items.filter((item) => selectedPaths.has(workspaceItemKey(item))),
     selectedPaths,
     selectItem,
   };

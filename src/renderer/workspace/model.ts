@@ -30,6 +30,8 @@ export type Notice = {
   readonly tone: "success" | "warning" | "info" | "error";
 };
 
+const ITEM_DATE_FORMATTER = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium" });
+
 export function isRootPatch(item: WorkspaceItem): item is PatchItem {
   return item.kind === "patch" && item.relativePath.split(/[\\/]/u).length === 1;
 }
@@ -70,7 +72,7 @@ export function itemDescription(item: WorkspaceItem): string {
 }
 
 export function itemDate(item: WorkspaceItem): string {
-  return new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium" }).format(
+  return ITEM_DATE_FORMATTER.format(
     new Date(item.kind === "patch" ? item.modifiedAt : item.createdAt),
   );
 }

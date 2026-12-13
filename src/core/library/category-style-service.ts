@@ -1,6 +1,7 @@
 import type { CategoryFolderStyle } from "../../shared/category-styles";
 import { isPathWithinKey } from "../../shared/path-key";
 import { ok, type Result } from "../../shared/result";
+import type { FileTransactionStep } from "../filesystem/file-transaction";
 import { normalizeRelativePath } from "../paths/relative-path";
 import {
   createAtomicJsonStore,
@@ -23,6 +24,10 @@ export type CategoryStyleService = {
     sourceRelativePath: string,
     targetRelativePath: string,
   ) => Promise<Result<void, StateStoreError>>;
+  readonly prepareRelocate: (
+    sourceRelativePath: string,
+    targetRelativePath: string,
+  ) => Promise<Result<{ readonly steps: readonly FileTransactionStep[] }, StateStoreError>>;
   readonly remove: (relativePath: string) => Promise<Result<void, StateStoreError>>;
 };
 
@@ -65,6 +70,17 @@ export function createCategoryStyleService(file: string): CategoryStyleService {
 
   const read = (): Promise<Result<CategoryStyleState, StateStoreError>> =>
     readOrFallback(store, () => ({ formatVersion: 1, styles: {}, colors: {}, styleColors: {} }));
+
+  const relocateState = (
+    state: CategoryStyleState,
+    sourceRelativePath: string,
+    targetRelativePath: string,
+  ): CategoryStyleState => ({
+    formatVersion: 1,
+    styles: relocateEntries(state.styles, sourceRelativePath, targetRelativePath),
+    colors: relocateEntries(state.colors, sourceRelativePath, targetRelativePath),
+    styleColors: state.styleColors,
+  });
 
   return {
     async getAll() {
@@ -109,11 +125,25 @@ export function createCategoryStyleService(file: string): CategoryStyleService {
     async relocate(sourceRelativePath, targetRelativePath) {
       const result = await read();
       if (!result.ok) return result;
-      return store.write({
-        formatVersion: 1,
-        styles: relocateEntries(result.value.styles, sourceRelativePath, targetRelativePath),
-        colors: relocateEntries(result.value.colors, sourceRelativePath, targetRelativePath),
-        styleColors: result.value.styleColors,
+      return store.write(relocateState(result.value, sourceRelativePath, targetRelativePath));
+    },
+    async prepareRelocate(sourceRelativePath, targetRelativePath) {
+      const result = await read();
+      if (!result.ok) return result;
+      const next = relocateState(result.value, sourceRelativePath, targetRelativePath);
+      return ok({
+        steps: [
+          {
+            apply: async () => {
+              const written = await store.write(next);
+              if (!written.ok) throw new Error("Unable to relocate category styles");
+            },
+            compensate: async () => {
+              const written = await store.write(result.value);
+              if (!written.ok) throw new Error("Unable to restore category styles");
+            },
+          },
+        ],
       });
     },
     async remove(relativePath) {

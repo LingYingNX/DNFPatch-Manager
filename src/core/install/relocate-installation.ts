@@ -1,5 +1,6 @@
 import { rm } from "node:fs/promises";
 import { win32 } from "node:path";
+import { isPathWithin } from "../../shared/path-key";
 import { err, ok, type Result } from "../../shared/result";
 import { copyFileAtomic } from "../filesystem/copy-file-atomic";
 import type { FileTransactionStep } from "../filesystem/file-transaction";
@@ -31,6 +32,64 @@ export type RelocateInstallationsPlan = {
   readonly steps: readonly FileTransactionStep[];
   readonly updatedCount: number;
 };
+
+function relocateSubtreePath(
+  relativePath: string,
+  sourceRelativePath: string,
+  targetRelativePath: string,
+): string {
+  const path = win32.normalize(relativePath);
+  const source = win32.normalize(sourceRelativePath);
+  const target = win32.normalize(targetRelativePath);
+  if (path.toLocaleLowerCase() === source.toLocaleLowerCase()) return target;
+  const prefix = `${source}\\`;
+  return path.toLocaleLowerCase().startsWith(prefix.toLocaleLowerCase())
+    ? win32.join(target, path.slice(source.length + 1))
+    : relativePath;
+}
+
+export async function prepareRelocatePrefix(
+  context: InstallBatchContext,
+  sourceRelativePath: string,
+  targetRelativePath: string,
+): Promise<Result<RelocateInstallationsPlan, InstallServiceError>> {
+  const snapshot = await readInstallationState(context.store);
+  if (!snapshot.ok) return snapshot;
+  const relocations: Relocation[] = [];
+  for (const record of snapshot.value.state.records) {
+    if (!isPathWithin(record.sourceRelativePath, sourceRelativePath)) continue;
+    const nextSourceRelativePath = relocateSubtreePath(
+      record.sourceRelativePath,
+      sourceRelativePath,
+      targetRelativePath,
+    );
+    if (nextSourceRelativePath === record.sourceRelativePath) continue;
+    relocations.push({
+      record,
+      nextRecord: { ...record, sourceRelativePath: nextSourceRelativePath },
+    });
+  }
+  if (relocations.length === 0) return ok({ updatedCount: 0, steps: [] });
+  const updates = new Map(
+    relocations.map(({ record, nextRecord }) => [record.sourceRelativePath, nextRecord]),
+  );
+  const nextState: InstallationState = {
+    ...snapshot.value.state,
+    records: snapshot.value.state.records.map(
+      (record) => updates.get(record.sourceRelativePath) ?? record,
+    ),
+  };
+  return ok({
+    updatedCount: relocations.length,
+    steps: [
+      {
+        apply: () => writeInstallationState(context.store, nextState),
+        compensate: () =>
+          restoreInstallationState(context.store, context.stateFile, snapshot.value),
+      },
+    ],
+  });
+}
 
 function relocatedSourcePath(
   record: InstallationRecord,

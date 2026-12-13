@@ -20,6 +20,7 @@ import {
   type MoveLibraryItemsItem,
   prepareMoveLibraryItems,
 } from "../library/move-library-items";
+import type { PresetService, PresetServiceError } from "../presets/preset-service";
 import type { PreviewService, PreviewServiceError } from "../previews/preview-service";
 import type { RecycleItem, RecycleService, RecycleServiceError } from "../recycle/recycle-service";
 import type { RecycleEntry } from "../state/schemas";
@@ -29,6 +30,7 @@ type LibraryLifecycleOptions = {
   readonly libraryRoot: LibraryRoot;
   readonly install: InstallService;
   readonly previews?: PreviewService | undefined;
+  readonly presets?: PresetService | undefined;
   readonly recycle: RecycleService;
   readonly executeTransaction?: FileTransactionExecutor;
 };
@@ -39,6 +41,7 @@ export type LibraryLifecycleError =
   | InstallServiceError
   | RecycleServiceError
   | PreviewServiceError
+  | PresetServiceError
   | VirtualGroupServiceError
   | { readonly code: "GROUP_SERVICE_REQUIRED" }
   | { readonly code: "LIFECYCLE_ROLLBACK_FAILED" };
@@ -179,10 +182,15 @@ export function createLibraryLifecycleService(
         ? await options.previews.prepareMoveMany(relocations.value)
         : ok({ steps: [] });
       if (!previewPlan.ok) return previewPlan;
+      const presetPlan = options.presets
+        ? await options.presets.prepareRelocateMany(relocations.value)
+        : ok({ steps: [] });
+      if (!presetPlan.ok) return presetPlan;
       const transaction = await executeTransaction([
         ...libraryPlan.value.steps,
         ...installationPlan.value.steps,
         ...previewPlan.value.steps,
+        ...presetPlan.value.steps,
       ]);
       return transaction.ok
         ? { ok: true, value: { relativePaths: libraryPlan.value.relativePaths } }
@@ -225,10 +233,15 @@ export function createLibraryLifecycleService(
         ? await options.previews.prepareMoveMany(relocations)
         : ok({ steps: [] });
       if (!previewPlan.ok) return previewPlan;
+      const presetPlan = options.presets
+        ? await options.presets.prepareRelocateMany(relocations)
+        : ok({ steps: [] });
+      if (!presetPlan.ok) return presetPlan;
       const transaction = await executeTransaction([
         ...libraryPlan.value.steps,
         ...installationPlan.value.steps,
         ...previewPlan.value.steps,
+        ...presetPlan.value.steps,
       ]);
       return transaction.ok ? ok({ relativePath: libraryPlan.value.relativePath }) : transaction;
     },

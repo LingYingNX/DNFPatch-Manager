@@ -1,6 +1,5 @@
 <!-- FOR AI AGENTS - Human readability is a side effect, not a goal -->
 <!-- Managed by agent: keep sections and order; edit content, not structure -->
-<!-- Last updated: 2026-11-10 | Last verified: 2026-11-10 -->
 
 # AGENTS.md
 
@@ -97,14 +96,14 @@ pnpm doctor                      # react-doctor 诊断
 ### Git 与发布
 
 - 默认在 `master` 分支开发和发布；临时分支只在确有隔离需求时创建，清理分支前先列出并得到明确请求。
-- 推送边界（与硬性规则同源）：`git push` 前必须本轮用户明确说过"推送 / push"；说"构建""发布""更新 Release 资产"时只做本地构建与资产替换，完成后报告并等用户决定是否推送。多会话并行时，其他会话的提交一律不代推。
+- 推送边界：只有用户本轮明确要求"推送 / push"才执行；构建、发布和更新 Release 资产仅做本地工作。多会话并行时，其他会话的提交一律不代推。
 - 源码仓库与发布物分离：提交 `src/`、配置、测试和必要脚本；不提交 `node_modules/`、`out/`、`dist/`、`data/`、用户补丁库、日志或本地 `.learnings/`。安装包、`latest.yml`、`.blockmap` 只上传到 GitHub Release。
 - 只上传源码时不要顺手改写 `README.md` 或其它说明文件；发布附件不是源码文件。
 - 发布前保持 `package.json` 的 `version`、`src/shared/contracts.ts` 的 `APP_VERSION` 与 `APP_RELEASE_NOTES`（应用内更新提示读它）、`src/renderer/components/WindowTitleBar.tsx` 与 `WorkspaceApp.tsx` 中 `?? "<version>"` 的两处兜底字面量、`tests/unit/smoke.test.ts` 的版本断言、`scripts/verify-nsis-preservation.sh` 里的新旧安装包文件名、Git 标签 `vX.Y.Z` 和 Release 中的 `latest.yml` 全部一致——它们是同一个版本的唯一定义点，漏改任一处的后果是标题栏、更新提示或校验脚本读到旧版本。同一版本的重打包不会触发现有安装的自动更新，修复更新必须递增版本号。
 - `pnpm install --frozen-lockfile` 不保证存在 `node_modules/electron/dist`；执行 `pnpm dist:installer` 或 `pnpm release` 前，发布环境必须先运行 `pnpm exec install-electron`。GitHub Actions 的发布流程也必须保留这一步。
 - `electron-updater` 从 GitHub Release 的安装包和 `latest.yml` 获取更新，不读取仓库源码；NSIS 更新安装目录必须沿用当前运行程序目录。`package.json` 的 `build.publish[0].releaseType` 必须保持 `"release"`（electron-builder 缺省为 `draft`，会让 release 永不 publish、「Verify latest release pointer」步骤超时标红——v1.2.9/v1.3.0 均中招，见 `.learnings/ERRORS.md` ERR-20261014-003）。
 - 发布（含草稿转正式）后必须确认 GitHub `releases/latest` 接口指向新标签——`electron-updater` 稳定通道只查这个接口，Latest 指针留在旧版本时客户端检测不到更新且无报错。用 API `PATCH /releases/<id>` 发布时必须显式传 `-F make_latest=true`（缺省不自动迁移；与 `draft=false` 合并在同一次 PATCH 里时可能不生效，指针未迁移就单独再发一次 `-F make_latest=true`）；electron-builder 上传 `.exe` 与 `.blockmap` 可能并发创建两个草稿，需删除残缺草稿再发布。`release.yml` 的「Verify latest release pointer」步骤已机器校验此项，手动发布时用 `gh api repos/<owner>/<repo>/releases/latest --jq .tag_name` 核对。
-- 自动更新只能用已安装的 NSIS 版本验证；源码目录的 `启动DNF补丁管理器.bat` 属于开发模式，不代表真实更新链路可用。更新日志默认来自 `src/shared/contracts.ts`，检测到新版本后才替换为 GitHub Release 说明。`pnpm dist:installer` 用于验证 NSIS 安装器（包括可选安装路径）；`pnpm verify:portable` 与 `pnpm verify:packaged` 当前只覆盖 portable 产物，不能据此声称 NSIS 安装路径已验证。`scripts/verify-portable.mjs` 的 excludedRoots 需随顶层目录增删同步维护，不留指向已不存在目录的条目（2026-10-14 清理时移除了残留的 `.superpowers`）。
+- 自动更新只能用已安装的 NSIS 版本验证；源码目录的 `启动DNF补丁管理器.bat` 属于开发模式，不代表真实更新链路可用。更新日志默认来自 `src/shared/contracts.ts`，检测到新版本后才替换为 GitHub Release 说明。`pnpm dist:installer` 用于验证 NSIS 安装器（包括可选安装路径）；`pnpm verify:portable` 与 `pnpm verify:packaged` 当前只覆盖 portable 产物，不能据此声称 NSIS 安装路径已验证。`scripts/verify-portable.mjs` 的 excludedRoots 需随顶层目录增删同步维护，不留指向已不存在目录的条目（2026-10-14 清理时移除了残留的 `.superpowers`）；Windows 下必须直接 spawn `npm_execpath` 指向的 `pnpm.exe`，不能再把该路径拼进 node 参数，否则 Node 会把 `.exe` 当模块加载并报 `ERR_UNKNOWN_FILE_EXTENSION`。
 - 安装目录内的 `patch-categories`（补丁库）与 `data`（配置）是用户数据，NSIS 更新与卸载必须保留。由 `build/installer-custom.nsh` 实现：`customInit` 在应用内更新时清除注册表 `UninstallString`，使更新跳过卸载步骤、直接覆盖安装（≤1.2.4 的旧卸载器无白名单、会整目录清空，绝不能让它运行，因此无需任何抢搬）；`customRemoveFiles` 在手动卸载时按白名单只删应用文件，经 `package.json` 的 `build.nsis.include` 挂载。改动打包配置或该脚本后，必须运行 `pnpm verify:nsis` 模拟安装→更新→卸载全链路验证用户数据保留。
 - BK2 转换工具随包分发：`package.json` 的 `build.extraResources` 把 `tools/bink2nvenc/`（`bink2nvenc.exe`、`ffmpeg.exe`、`radvideo64.exe` 及其 DLL，瘦身 filter 排除 `ffprobe.exe`/`BK2ConverterGUI.exe`/`convert_one.sh`/`README.md`——源码零引用）打进 `<安装目录>\resources\tools\bink2nvenc`；`src/main/ipc/register-ipc.ts` 把 `process.resourcesPath` 与库根父目录一起作为 `videoToolRoots`/`searchRoots` 传给导入 IPC 与扫描调度器，导入与扫描两条链路共用同一组搜索根。`tools/bink2nvenc/` 本身已 `.gitignore`，不得提交二进制；改动探测逻辑时同步 `tests/integration/video-preview-generator.test.ts`。捆绑 ffmpeg 是 bink2 补丁版（无 libx264，仅 MF/NVENC 编码器）：`video-preview-generator.ts` 启动时用 `-encoders` 实测选 H.264 编码器档（libx264 优先、h264_nvenc 兜底），不要硬编码编码器名；`build.compression` 保持 `normal`（打包产物闪退真因是宿主注入的 `ELECTRON_RUN_AS_NODE`，见 `.learnings/ERRORS.md` ERR-20261014-002）。
 - 官网（GitHub Pages `https://lingyingnx.github.io/DNFguanliqi/`）以 `gh-pages` 孤儿分支为唯一事实源，`index.html` 与 `assets/` 放**分支根目录**（Pages 源路径为 `/`，放子目录会让根 URL 404，见 `.learnings/ERRORS.md` ERR-20260921-001）。更新流程：改本地 `website/` 工作副本 → `git switch gh-pages` → 同步文件到分支根 → commit + push → Pages 自动重建（约 1–2 分钟）。`website/` 已列入 `.gitignore`，**不得进入 master**：它是本地工作副本而非部署源，`gh-pages` 是孤儿分支（与 master 无共同祖先），合并进 master 会删掉整棵源码树。发新版时同步改页面里的版本号文案与 GitHub 下载链接文件名（`/releases/latest/download/<artifactName>` 写死文件名，产物改名即断链）。
@@ -118,6 +117,7 @@ pnpm doctor                      # react-doctor 诊断
 ### 工作范围
 
 - 只改任务点名的部分，不做顺手重构或重排。
+- 分类改名/移动统一经 `src/core/application/category-relocation-service.ts` 迁移目录与关联状态；补丁 hash 必须流式读取；扫描缓存由 `src/main/library/scan-cache.ts` 统一管理，键含排序与组状态，安装/预览装饰不缓存。
 - OpenSpec：根目录存在 `openspec/` 时，先运行 `openspec list --json` 和 `openspec list --specs --json`；有未完成 tasks 的 change 用 `openspec-apply-change` 继续，全部完成则提示归档。
 - 发明新模式前，先读树内不少于 2 个相似模块再对齐。
 - 复用已有辅助；仅当没有现成覆盖时才新增依赖。

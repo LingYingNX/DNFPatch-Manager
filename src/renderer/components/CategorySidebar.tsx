@@ -113,6 +113,14 @@ function countCategoryPatches(categories: readonly ChildCategory[]): number {
   );
 }
 
+function countCategoryGroups(categories: readonly ChildCategory[]): number {
+  return categories.reduce(
+    (count, category) =>
+      count + (category.groupCount ?? 0) + countCategoryGroups(category.childCategories),
+    0,
+  );
+}
+
 function findCategory(
   categories: readonly ChildCategory[],
   relativePath: string,
@@ -505,7 +513,10 @@ export function CategorySidebar({
       ? 0
       : snapshot.patches.length +
         snapshot.groups.length +
-        (hasRecursiveItems ? 0 : countCategoryPatches(snapshot.childCategories));
+        (hasRecursiveItems
+          ? 0
+          : countCategoryPatches(snapshot.childCategories) +
+            countCategoryGroups(snapshot.childCategories));
   const categorySelection =
     navigation.kind === "category"
       ? navigation.relativePath

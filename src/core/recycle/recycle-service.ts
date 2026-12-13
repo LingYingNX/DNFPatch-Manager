@@ -272,14 +272,30 @@ export function createRecycleService(options: RecycleServiceOptions): RecycleSer
       if (!request.confirmed) {
         return err({ code: "CONFIRMATION_REQUIRED" });
       }
+      const stagingPrefix = `${win32.basename(recycleRoot)}.empty-`;
+      const dataRoot = win32.dirname(recycleRoot);
+      const staleEntries = await readdir(dataRoot, { withFileTypes: true }).catch(() => []);
+      for (const entry of staleEntries) {
+        if (!entry.isDirectory() || !entry.name.startsWith(stagingPrefix)) continue;
+        try {
+          await rm(win32.join(dataRoot, entry.name), { force: true, recursive: true });
+        } catch (error) {
+          if (!(error instanceof Error)) throw error;
+          console.error("Unable to remove stale recycle staging directory", error);
+        }
+      }
       const snapshot = await readRecycleManifest(store);
       if (!snapshot.ok) {
         return snapshot;
       }
 
       try {
+        const previewPlan = options.previews
+          ? await options.previews.prepareDeleteMany(snapshot.value.manifest.items)
+          : ok({ steps: [], cleanup: async () => {} });
+        if (!previewPlan.ok) return previewPlan;
         const stagingRoot = `${recycleRoot}.empty-${randomUUID()}`;
-        const steps: FileTransactionStep[] = [];
+        const steps: FileTransactionStep[] = [...previewPlan.value.steps];
         if (await pathExists(recycleRoot)) {
           if (await pathExists(stagingRoot)) {
             return err({ code: "RECYCLE_IO" });
@@ -297,10 +313,27 @@ export function createRecycleService(options: RecycleServiceOptions): RecycleSer
         if (!transaction.ok) {
           return transaction;
         }
-        await rm(stagingRoot, { force: true, recursive: true });
+        try {
+          await previewPlan.value.cleanup();
+        } catch (error) {
+          if (!(error instanceof Error)) throw error;
+          console.error("Unable to clean up recycled preview assets", error);
+        }
+        try {
+          await rm(stagingRoot, { force: true, recursive: true });
+        } catch (error) {
+          if (!(error instanceof Error)) throw error;
+          // 清单已经清空，不能把已完成的清空报成失败；残留的 staging 目录下次可人工清理。
+          console.error("Unable to remove recycle staging directory", error);
+        }
         for (const item of snapshot.value.manifest.items) {
           if (item.kind !== "patch") continue;
-          await removeMatchingLibraryPreview(options.libraryRoot, item.originalRelativePath);
+          try {
+            await removeMatchingLibraryPreview(options.libraryRoot, item.originalRelativePath);
+          } catch (error) {
+            if (!(error instanceof Error)) throw error;
+            console.error("Unable to remove library preview", error);
+          }
         }
         return ok({ removedCount: snapshot.value.manifest.items.length });
       } catch (error) {

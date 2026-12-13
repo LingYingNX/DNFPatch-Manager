@@ -61,6 +61,10 @@ export type PreviewService = {
   readonly prepareMoveMany: (
     moves: readonly PreviewMove[],
   ) => Promise<Result<{ readonly steps: readonly FileTransactionStep[] }, StateStoreError>>;
+  readonly prepareRelocatePrefix: (
+    sourceRelativePath: string,
+    targetRelativePath: string,
+  ) => Promise<Result<{ readonly steps: readonly FileTransactionStep[] }, StateStoreError>>;
   readonly prepareImportGroupPreview: (request: {
     readonly groupId: string;
     readonly legacyRelativePath?: string;
@@ -125,6 +129,21 @@ function referenceForBinding(
     : "groupId" in binding
       ? { kind: "group", groupId: binding.groupId }
       : { kind: "group", relativePath: binding.relativePath };
+}
+
+function relocateSubtreePath(
+  relativePath: string,
+  sourceRelativePath: string,
+  targetRelativePath: string,
+): string {
+  const path = relativePath.replaceAll("/", "\\");
+  const source = sourceRelativePath.replaceAll("/", "\\");
+  const target = targetRelativePath.replaceAll("/", "\\");
+  if (path.toLocaleLowerCase() === source.toLocaleLowerCase()) return target;
+  const prefix = `${source}\\`;
+  return path.toLocaleLowerCase().startsWith(prefix.toLocaleLowerCase())
+    ? win32.join(target, path.slice(source.length + 1))
+    : path;
 }
 
 async function hasMatchingLibraryPreview(
@@ -295,6 +314,45 @@ export function createPreviewService(options: PreviewServiceOptions): PreviewSer
           ]
         : [];
       return ok({ steps });
+    },
+    async prepareRelocatePrefix(sourceRelativePath, targetRelativePath) {
+      const current = await readPreviewState(options.store);
+      if (!current.ok) return current;
+      let changed = false;
+      const bindings = current.value.bindings.map((binding) => {
+        if (binding.state !== "active") return binding;
+        if (binding.kind === "patch") {
+          const relativePath = relocateSubtreePath(
+            binding.relativePath,
+            sourceRelativePath,
+            targetRelativePath,
+          );
+          if (relativePath === binding.relativePath) return binding;
+          changed = true;
+          return { ...binding, relativePath };
+        }
+        if ("relativePath" in binding) {
+          const relativePath = relocateSubtreePath(
+            binding.relativePath,
+            sourceRelativePath,
+            targetRelativePath,
+          );
+          if (relativePath === binding.relativePath) return binding;
+          changed = true;
+          return { ...binding, relativePath };
+        }
+        return binding;
+      });
+      if (!changed) return ok({ steps: [] });
+      const next: PreviewState = { ...current.value, bindings };
+      return ok({
+        steps: [
+          {
+            apply: () => writePreviewState(options.store, next),
+            compensate: () => writePreviewState(options.store, current.value),
+          },
+        ],
+      });
     },
     async prepareImportGroupPreview({ groupId, legacyRelativePath, sourcePath }) {
       const current = await readPreviewState(options.store);

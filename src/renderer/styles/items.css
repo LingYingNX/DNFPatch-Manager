@@ -19,6 +19,11 @@
   padding: 18px 0 var(--space-2);
 }
 
+.item-load-more {
+  grid-column: 1 / -1;
+  height: 1px;
+}
+
 .item-grid[data-card-size="small"] {
   --item-card-min-width: 173px;
 }
@@ -56,6 +61,16 @@
   position: relative;
   min-width: 0;
   container-type: inline-size;
+}
+
+.item-grid .item-card-shell {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 200px;
+}
+
+.item-list .item-card-shell {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 60px;
 }
 
 .item-grid .item-card-shell {

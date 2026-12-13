@@ -1,7 +1,10 @@
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { createReadStream } from "node:fs";
 
 export async function hashFile(path: string): Promise<string> {
-  const content = await readFile(path);
-  return createHash("sha256").update(content).digest("hex");
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(path)) {
+    hash.update(chunk);
+  }
+  return hash.digest("hex");
 }

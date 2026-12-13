@@ -13,19 +13,22 @@ import {
   resolveVideoPreviewTools,
 } from "../../src/main/library/video-preview-generator";
 
-/** 构造最小 KB2 头部：魔数 + 帧数(u8@8) + 宽/高/帧率(u32LE@20/24/28)。 */
+/** 构造最小 KB2 头部：魔数 + 帧数(u32LE@8) + 宽/高/帧率分子/分母(u32LE@20/24/28/32)。 */
 function buildBk2Bytes(options: {
   readonly frameCount: number;
   readonly width: number;
   readonly height: number;
   readonly frameRate: number;
+  readonly frameRateDivisor?: number;
 }): Buffer {
   const buffer = Buffer.alloc(64);
   buffer.write("KB2n", 0, "latin1");
-  buffer.writeUInt8(options.frameCount, 8);
+  buffer.writeUInt32LE(options.frameCount, 8);
   buffer.writeUInt32LE(options.width, 20);
   buffer.writeUInt32LE(options.height, 24);
-  buffer.writeUInt32LE(options.frameRate, 28);
+  const divisor = options.frameRateDivisor ?? 1;
+  buffer.writeUInt32LE(Math.round(options.frameRate * divisor), 28);
+  buffer.writeUInt32LE(divisor, 32);
   return buffer;
 }
 
@@ -204,6 +207,28 @@ describe("readBink2Header", () => {
       width: 970,
       height: 668,
       frameRate: 60,
+    });
+  });
+
+  it("reads frame counts above 255 and fractional frame rates", async () => {
+    const { libraryRoot } = await createLibrary();
+    const sample = join(libraryRoot, "long.bk2");
+    await writeFile(
+      sample,
+      buildBk2Bytes({
+        frameCount: 16_015,
+        width: 970,
+        height: 668,
+        frameRate: 29.97,
+        frameRateDivisor: 100,
+      }),
+    );
+
+    await expect(readBink2Header(sample)).resolves.toEqual({
+      frameCount: 16_015,
+      width: 970,
+      height: 668,
+      frameRate: 29.97,
     });
   });
 

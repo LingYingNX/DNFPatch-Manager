@@ -5,6 +5,7 @@ import type { VirtualGroupService } from "../../core/groups/group-service";
 import type { InstallService } from "../../core/install/install-service";
 import { moveLibraryItem } from "../../core/library/move-library-item";
 import { moveLibraryItems } from "../../core/library/move-library-items";
+import type { PresetService } from "../../core/presets/preset-service";
 import type { PreviewService } from "../../core/previews/preview-service";
 import type { RecycleService } from "../../core/recycle/recycle-service";
 import {
@@ -22,6 +23,7 @@ type MoveIpcDependencies = {
   readonly groups: VirtualGroupService;
   readonly paths: AppPaths;
   readonly previews: PreviewService;
+  readonly presets: PresetService;
   readonly recycle: RecycleService;
   readonly mutationMutex: AsyncMutex;
 };
@@ -32,6 +34,7 @@ export function registerMoveIpc({
   mutationMutex,
   paths,
   previews,
+  presets,
   recycle,
 }: MoveIpcDependencies): void {
   ipcMain.removeHandler(IPC_CHANNELS.moveItem);
@@ -44,13 +47,14 @@ export function registerMoveIpc({
           libraryRoot: paths.libraryRoot,
           install: install.value,
           previews,
+          presets,
           recycle,
         });
         return toApiResult(await lifecycle.move(request));
       }
       if (install.error.code !== "GAME_DIRECTORY_REQUIRED") return install;
       return toApiResult(
-        await moveLibraryItem({ ...request, libraryRoot: paths.libraryRoot }, { groups }),
+        await moveLibraryItem({ ...request, libraryRoot: paths.libraryRoot }, { groups, presets }),
       );
     }),
   );
@@ -63,7 +67,10 @@ export function registerMoveIpc({
       if (!install.ok) {
         if (install.error.code !== "GAME_DIRECTORY_REQUIRED") return install;
         return toApiResult(
-          await moveLibraryItems({ ...request, libraryRoot: paths.libraryRoot }, { groups }),
+          await moveLibraryItems(
+            { ...request, libraryRoot: paths.libraryRoot },
+            { groups, presets },
+          ),
         );
       }
       const lifecycle = createLibraryLifecycleService({
@@ -71,6 +78,7 @@ export function registerMoveIpc({
         libraryRoot: paths.libraryRoot,
         install: install.value,
         previews,
+        presets,
         recycle,
       });
       return toApiResult(await lifecycle.moveMany(request));

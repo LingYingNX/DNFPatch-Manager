@@ -15,6 +15,7 @@ import {
   type VirtualGroupServiceError,
 } from "../groups/group-service";
 import { type LibraryPathError, resolveLibraryPath } from "../paths/library-path";
+import type { PresetService, PresetServiceError } from "../presets/preset-service";
 import { LibraryItemNameSchema } from "./library-item-name";
 import { findMatchingMediaPreviews } from "./library-preview";
 
@@ -42,6 +43,7 @@ export type MoveLibraryItemError =
   | LibraryPathError
   | FileTransactionError
   | VirtualGroupServiceError
+  | PresetServiceError
   | { readonly code: "INVALID_ITEM_NAME" }
   | { readonly code: "SOURCE_TYPE_MISMATCH"; readonly relativePath: string }
   | { readonly code: "INVALID_TARGET_DIRECTORY"; readonly relativePath: string }
@@ -67,6 +69,7 @@ export type MoveLibraryItemOverrides = {
   readonly deferGroupState?: boolean;
   readonly groups?: VirtualGroupService;
   readonly movePath?: MovePath;
+  readonly presets?: PresetService;
 };
 
 function isSamePath(left: string, right: string): boolean {
@@ -216,6 +219,15 @@ export async function prepareMoveLibraryItem(
         ? ok({ steps: [] })
         : await groups.prepareRelocation(relocation);
       if (!statePlan.ok) return statePlan;
+      const presetPlan = overrides.presets
+        ? await overrides.presets.prepareRelocateMany(
+            moves.map((move) => ({
+              fromRelativePath: move.sourceRelativePath,
+              toRelativePath: move.targetRelativePath,
+            })),
+          )
+        : ok({ steps: [] });
+      if (!presetPlan.ok) return presetPlan;
       const steps: FileTransactionStep[] = [
         ...moves.flatMap((move) => [
           ...(isSamePath(move.source, move.target)
@@ -234,6 +246,7 @@ export async function prepareMoveLibraryItem(
           ),
         ]),
         ...statePlan.value.steps,
+        ...presetPlan.value.steps,
       ];
       return ok({
         relativePath: groupId,
@@ -286,6 +299,12 @@ export async function prepareMoveLibraryItem(
         ? ok({ steps: [] })
         : await groups.prepareUpdates(groupStateUpdate);
     if (!statePlan.ok) return statePlan;
+    const presetPlan = overrides.presets
+      ? await overrides.presets.prepareRelocateMany([
+          { fromRelativePath: sourceRelativePath, toRelativePath: targetRelativePath },
+        ])
+      : ok({ steps: [] });
+    if (!presetPlan.ok) return presetPlan;
     const steps: FileTransactionStep[] = [
       ...(isSamePath(source.value, target.value)
         ? []
@@ -302,6 +321,7 @@ export async function prepareMoveLibraryItem(
         }),
       ),
       ...statePlan.value.steps,
+      ...presetPlan.value.steps,
     ];
     return ok({
       relativePath: targetRelativePath,

@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../../src/renderer/App";
 import { createFakeApi, WORKSPACE_SNAPSHOT } from "./fake-api";
@@ -115,7 +115,7 @@ describe("workspace selection", () => {
     expect(coat).toHaveAttribute("aria-pressed", "false");
 
     fireEvent.pointerMove(workspace, { clientX: 60, clientY: 60, pointerId: 1 });
-    expect(coat).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => expect(coat).toHaveAttribute("aria-pressed", "true"));
   }, 15_000);
 
   it("selects cards when drag starts in empty patch workspace space", async () => {

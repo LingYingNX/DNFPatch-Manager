@@ -66,13 +66,15 @@ try {
   await cp(projectRoot, stageProject, { recursive: true, filter: isIncluded });
   const pnpmScript = process.env["npm_execpath"];
   if (pnpmScript === undefined) throw new Error("Run this verifier through pnpm");
-  await run(process.execPath, [pnpmScript, "install", "--frozen-lockfile"], stageProject, 180_000);
+  const pnpmCommand = pnpmScript.toLowerCase().endsWith(".exe") ? pnpmScript : process.execPath;
+  const pnpmPrefix = pnpmCommand === pnpmScript ? [] : [pnpmScript];
+  await run(pnpmCommand, [...pnpmPrefix, "install", "--frozen-lockfile"], stageProject, 180_000);
   await cp(
     join(projectRoot, "node_modules", "electron", "dist"),
     join(stageProject, "node_modules", "electron", "dist"),
     { recursive: true, force: true },
   );
-  await run(process.execPath, [pnpmScript, "dist:portable"], stageProject, 300_000);
+  await run(pnpmCommand, [...pnpmPrefix, "dist:portable"], stageProject, 300_000);
   const artifacts = (await readdir(join(stageProject, "dist"))).filter((name) =>
     name.endsWith("-portable.exe"),
   );

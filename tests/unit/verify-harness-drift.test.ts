@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -17,6 +18,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
  */
 const projectRoot = resolve(import.meta.dirname, "../..");
 const harness = join(projectRoot, "scripts", "verify-harness.sh");
+const GIT_BASH = "C:\\Program Files\\Git\\bin\\bash.exe";
 
 let sandbox: string;
 
@@ -28,7 +30,8 @@ function git(args: readonly string[], cwd: string): void {
 }
 
 function runHarness(args: readonly string[], cwd: string) {
-  const result = spawnSync("bash", [harness, ...args], { cwd, encoding: "utf8", shell: false });
+  const bash = process.platform === "win32" && existsSync(GIT_BASH) ? GIT_BASH : "bash";
+  const result = spawnSync(bash, [harness, ...args], { cwd, encoding: "utf8", shell: false });
   // spawnSync 把 error 声明成 Error，但 ENOENT 这类失败实际带 code（ErrnoException）。
   // 用 "code" in 收窄而不用类型断言，运行时语义不变。
   if (result.error !== undefined && "code" in result.error && result.error.code === "ENOENT") {
