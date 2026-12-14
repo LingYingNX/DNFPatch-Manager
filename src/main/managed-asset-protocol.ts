@@ -38,6 +38,11 @@ export function registerManagedAssetProtocol(paths: AppPaths): void {
 }
 
 export function registerLibraryPreviewProtocol(paths: AppPaths): void {
+  try {
+    protocol.unhandle(LIBRARY_SCHEME);
+  } catch {
+    // 首次启动时该 scheme 还没有 handler。
+  }
   protocol.handle(LIBRARY_SCHEME, async (request) => {
     const info = await statLibraryPreviewFile(paths.libraryRoot, request.url);
     if (!info.ok) return new Response(null, { status: 404 });

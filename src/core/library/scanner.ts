@@ -15,6 +15,7 @@ import { err, ok, type Result } from "../../shared/result";
 import { isNotFoundError } from "../filesystem/path-exists";
 import type { VirtualGroupService, VirtualGroupServiceError } from "../groups/group-service";
 import type { VirtualGroup, VirtualGroupsState } from "../groups/group-state";
+import { listLiveGroupMembers } from "../groups/live-group-members";
 import { type LibraryPathError, resolveLibraryPath } from "../paths/library-path";
 import { readGroupMarker } from "./group-marker";
 import {
@@ -206,11 +207,6 @@ type CategoryNodeScan = {
   readonly descendantPatchCount: number;
 };
 
-function liveGroupMemberCount(group: VirtualGroup, availableFileKeys: ReadonlySet<string>): number {
-  return group.memberRelativePaths.filter((member) => availableFileKeys.has(pathKey(member)))
-    .length;
-}
-
 /**
  * 一次遍历同时产出「分类树节点」与「递归补丁/组列表」。
  * 旧实现用 scanCategoryTree 与 scanDescendantItems 各走一遍目录，两套计数已经漂移。
@@ -230,9 +226,6 @@ async function scanCategoryNode(
     const entries = await readdir(categoryPath.value, { withFileTypes: true });
     const fileNames = entries.filter((entry) => entry.isFile()).map((entry) => entry.name);
     const virtualGroups = groupsByCategory.get(pathKey(relativePath)) ?? [];
-    const availableFileKeys = new Set(
-      fileNames.map((fileName) => pathKey(win32.join(relativePath, fileName))),
-    );
     const groupedMembers = new Set(
       virtualGroups.flatMap((group) => group.memberRelativePaths.map((member) => pathKey(member))),
     );
@@ -245,7 +238,11 @@ async function scanCategoryNode(
     const ownGroups: GroupItem[] = [];
     let virtualMemberCount = 0;
     for (const group of virtualGroups) {
-      const memberCount = liveGroupMemberCount(group, availableFileKeys);
+      const liveMembers = await listLiveGroupMembers(libraryRoot, group);
+      if (!liveMembers.ok) {
+        return err({ code: "SCAN_IO", relativePath: liveMembers.error.relativePath });
+      }
+      const memberCount = liveMembers.value.length;
       virtualMemberCount += memberCount;
       ownGroups.push(virtualGroupItem(group, memberCount));
     }
@@ -397,13 +394,11 @@ export async function scanGroup(
   try {
     const entries = await readdir(category.value, { withFileTypes: true });
     const fileNames = entries.filter((entry) => entry.isFile()).map((entry) => entry.name);
-    const availableFileKeys = new Set(
-      fileNames.map((fileName) => pathKey(win32.join(group.value.categoryRelativePath, fileName))),
-    );
-    const memberNames = group.value.memberRelativePaths
-      .filter((member) => availableFileKeys.has(pathKey(member)))
-      .map((member) => win32.basename(member))
-      .filter(isLibraryPatchPath);
+    const liveMembers = await listLiveGroupMembers(libraryRoot, group.value);
+    if (!liveMembers.ok) {
+      return err({ code: "SCAN_IO", relativePath: liveMembers.error.relativePath });
+    }
+    const memberNames = liveMembers.value.map((member) => win32.basename(member.relativePath));
     const patches = await scanPatchFiles(
       category.value,
       group.value.categoryRelativePath,

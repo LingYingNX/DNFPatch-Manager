@@ -16,12 +16,13 @@ export type WorkspaceScope = "all" | "uncategorized" | "category" | "group";
 
 type UseWorkspaceOptions = {
   readonly groupId?: string;
+  readonly libraryRevision?: number;
   readonly scope?: WorkspaceScope;
 };
 
 export function useWorkspace(
   client: DnfApi | undefined,
-  { groupId, scope = "all" }: UseWorkspaceOptions = {},
+  { groupId, libraryRevision = 0, scope = "all" }: UseWorkspaceOptions = {},
 ) {
   const [categoryPath, setCategoryPath] = useState("");
   const [navigationSnapshot, setNavigationSnapshot] = useState<CategorySnapshot | null>(null);
@@ -156,14 +157,16 @@ export function useWorkspace(
   }, [refresh]);
   useEffect(() => {
     if (client === undefined) return;
-    return client.subscribeLibraryChanges(() => {
+    return client.subscribeLibraryChanges((event) => {
+      if (event.kind === "patch-library-changed") return;
       void refreshRef.current();
     });
   }, [client]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: libraryRevision 是切换库后强制重扫的触发器
   useEffect(() => {
     void scan(scanPath);
-  }, [scan, scanPath]);
+  }, [libraryRevision, scan, scanPath]);
 
   const items = useMemo<WorkspaceItem[]>(
     () =>

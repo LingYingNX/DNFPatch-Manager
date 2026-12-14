@@ -38,6 +38,7 @@ import {
   ScanRequestSchema,
   SetCategoryStyleRequestSchema,
   SetGameDirectoryRequestSchema,
+  SetPatchLibraryDirectoryRequestSchema,
   WindowStateSchema,
 } from "../shared/ipc-contracts";
 import { CategorySnapshotSchema } from "../shared/library-dto";
@@ -87,6 +88,9 @@ const PresetDeleteResultSchema = apiResultSchema(z.object({ id: z.string().uuid(
 const PresetInstallResultValueSchema = apiResultSchema(PresetInstallResultSchema);
 const GameDirectoryResultSchema = apiResultSchema(
   z.object({ gameDirectory: z.string().nullable() }),
+);
+const PatchLibraryDirectoryResultSchema = apiResultSchema(
+  z.object({ patchLibraryDirectory: z.string() }),
 );
 const WindowStateResultSchema = apiResultSchema(WindowStateSchema);
 const WindowActionResultSchema = apiResultSchema(z.null());
@@ -266,6 +270,18 @@ const api = {
   setGameDirectory: (request) => {
     SetGameDirectoryRequestSchema.parse(request);
     return invoke(IPC_CHANNELS.setGameDirectory, GameDirectoryResultSchema, request);
+  },
+  getPatchLibraryDirectory: () =>
+    invoke(IPC_CHANNELS.getPatchLibraryDirectory, PatchLibraryDirectoryResultSchema),
+  selectPatchLibraryDirectory: () =>
+    invoke(IPC_CHANNELS.selectPatchLibraryDirectory, PatchLibraryDirectoryResultSchema),
+  setPatchLibraryDirectory: (request) => {
+    SetPatchLibraryDirectoryRequestSchema.parse(request);
+    return invoke(
+      IPC_CHANNELS.setPatchLibraryDirectory,
+      PatchLibraryDirectoryResultSchema,
+      request,
+    );
   },
   openExternalUrl: (request) => {
     OpenExternalUrlRequestSchema.parse(request);

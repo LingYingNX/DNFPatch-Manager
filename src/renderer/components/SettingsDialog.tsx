@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import type { AppUpdate } from "../workspace/useAppUpdate";
+import type { DirectorySetting, DirectorySettings } from "../workspace/useDirectorySettings";
 import { Dialog } from "./Dialog";
 import { CommandButton } from "./primitives";
 
@@ -28,14 +29,34 @@ type SettingsSection = "general" | "recommended" | "about";
 
 type Props = {
   readonly currentVersion: string;
-  readonly gameDirectory: string | null;
-  readonly gameDirectoryBusy: boolean;
+  readonly directorySettings: DirectorySettings;
   readonly onClose: () => void;
   readonly onOpenExternalUrl: (url: SupportUrl) => void;
-  readonly onSelectGameDirectory: () => Promise<string | null>;
-  readonly onSetGameDirectory: (value: string) => Promise<boolean>;
   readonly update: AppUpdate;
 };
+
+function useDirectoryDraft(setting: DirectorySetting, allowEmpty = false) {
+  const [draft, setDraft] = useState(setting.value ?? "");
+  const [rejectedCommit, setRejectedCommit] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDraft(setting.value ?? "");
+    setRejectedCommit(null);
+  }, [setting.value]);
+
+  const commit = (): void => {
+    const nextDirectory = draft.trim();
+    if ((!allowEmpty && nextDirectory.length === 0) || nextDirectory === (setting.value ?? "")) {
+      return;
+    }
+    if (nextDirectory === rejectedCommit) return;
+    void setting.save(nextDirectory).then((accepted) => {
+      setRejectedCommit(accepted ? null : nextDirectory);
+    });
+  };
+
+  return { commit, draft, setDraft };
+}
 
 const NAV_ITEMS = [
   { icon: SettingsIcon, key: "general", label: "常规设置" },
@@ -168,10 +189,8 @@ function updateStatusText(update: AppUpdate): string | null {
 
 export function SettingsDialog(props: Props): React.JSX.Element {
   const [section, setSection] = useState<SettingsSection>("general");
-  const [draft, setDraft] = useState(props.gameDirectory ?? "");
-  // 记录已提交过但被拒绝的值：同一无效值反复失焦时不重复发起保存，
-  // 否则用户刚关掉的错误提示会被 onBlur 立刻写回，表现为"叉关不掉提示"。
-  const [rejectedCommit, setRejectedCommit] = useState<string | null>(null);
+  const game = useDirectoryDraft(props.directorySettings.gameDirectory);
+  const patchLibrary = useDirectoryDraft(props.directorySettings.patchLibraryDirectory, true);
   const update = props.update;
   const showProgressBar = update.phase === "downloading" || update.phase === "downloaded";
   const progressValue =
@@ -179,20 +198,6 @@ export function SettingsDialog(props: Props): React.JSX.Element {
   const statusText = updateStatusText(update);
   // 状态行与进度条都无内容时整块收起，让下方按钮紧贴说明框。
   const showStatusArea = statusText !== null || showProgressBar;
-
-  useEffect(() => {
-    setDraft(props.gameDirectory ?? "");
-    setRejectedCommit(null);
-  }, [props.gameDirectory]);
-
-  const commit = (): void => {
-    const nextDirectory = draft.trim();
-    if (nextDirectory.length === 0 || nextDirectory === (props.gameDirectory ?? "")) return;
-    if (nextDirectory === rejectedCommit) return;
-    void props.onSetGameDirectory(nextDirectory).then((accepted) => {
-      setRejectedCommit(accepted ? null : nextDirectory);
-    });
-  };
 
   return (
     <Dialog
@@ -229,46 +234,89 @@ export function SettingsDialog(props: Props): React.JSX.Element {
         <main className="settings-content" role="tabpanel">
           <div className="settings-content-body">
             {section === "general" ? (
-              <section className="settings-detail-section">
-                <div className="settings-detail-heading">
-                  <h3>游戏目录</h3>
-                </div>
-                <div className="settings-path-row">
-                  <input
-                    aria-label="游戏目录"
-                    className="settings-path-input"
-                    data-dialog-initial-focus="true"
-                    disabled={props.gameDirectoryBusy}
-                    id="game-directory"
-                    onBlur={commit}
-                    onChange={(event) => setDraft(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") {
-                        event.preventDefault();
-                        commit();
-                      }
-                    }}
-                    placeholder="请输入或粘贴游戏目录"
-                    spellCheck={false}
-                    type="text"
-                    value={draft}
-                  />
-                  <CommandButton
-                    aria-label="浏览"
-                    className="settings-browse-button"
-                    disabled={props.gameDirectoryBusy}
-                    icon={<Folder size={16} />}
-                    loading={props.gameDirectoryBusy}
-                    onClick={async () => {
-                      const selectedDirectory = await props.onSelectGameDirectory();
-                      if (selectedDirectory !== null) setDraft(selectedDirectory);
-                    }}
-                    title="浏览游戏目录"
-                  >
-                    浏览
-                  </CommandButton>
-                </div>
-              </section>
+              <div className="settings-detail-sections">
+                <section className="settings-detail-section">
+                  <div className="settings-detail-heading">
+                    <h3>游戏目录</h3>
+                  </div>
+                  <div className="settings-path-row">
+                    <input
+                      aria-label="游戏目录"
+                      className="settings-path-input"
+                      data-dialog-initial-focus="true"
+                      disabled={props.directorySettings.gameDirectory.busy}
+                      id="game-directory"
+                      onBlur={game.commit}
+                      onChange={(event) => game.setDraft(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          game.commit();
+                        }
+                      }}
+                      placeholder="请输入或粘贴游戏目录"
+                      spellCheck={false}
+                      type="text"
+                      value={game.draft}
+                    />
+                    <CommandButton
+                      aria-label="浏览"
+                      className="settings-browse-button"
+                      disabled={props.directorySettings.gameDirectory.busy}
+                      icon={<Folder size={16} />}
+                      loading={props.directorySettings.gameDirectory.busy}
+                      onClick={async () => {
+                        const selectedDirectory =
+                          await props.directorySettings.gameDirectory.select();
+                        if (selectedDirectory !== null) game.setDraft(selectedDirectory);
+                      }}
+                      title="浏览游戏目录"
+                    >
+                      浏览
+                    </CommandButton>
+                  </div>
+                </section>
+                <section className="settings-detail-section">
+                  <div className="settings-detail-heading">
+                    <h3>补丁资源库目录</h3>
+                  </div>
+                  <div className="settings-path-row">
+                    <input
+                      aria-label="补丁资源库目录"
+                      className="settings-path-input"
+                      disabled={props.directorySettings.patchLibraryDirectory.busy}
+                      id="patch-library-directory"
+                      onBlur={patchLibrary.commit}
+                      onChange={(event) => patchLibrary.setDraft(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          patchLibrary.commit();
+                        }
+                      }}
+                      placeholder="请输入或粘贴补丁资源库目录"
+                      spellCheck={false}
+                      type="text"
+                      value={patchLibrary.draft}
+                    />
+                    <CommandButton
+                      aria-label="浏览补丁资源库目录"
+                      className="settings-browse-button"
+                      disabled={props.directorySettings.patchLibraryDirectory.busy}
+                      icon={<Folder size={16} />}
+                      loading={props.directorySettings.patchLibraryDirectory.busy}
+                      onClick={async () => {
+                        const selectedDirectory =
+                          await props.directorySettings.patchLibraryDirectory.select();
+                        if (selectedDirectory !== null) patchLibrary.setDraft(selectedDirectory);
+                      }}
+                      title="浏览补丁资源库目录"
+                    >
+                      浏览
+                    </CommandButton>
+                  </div>
+                </section>
+              </div>
             ) : section === "recommended" ? (
               <section className="settings-empty-state">
                 <Sparkles aria-hidden="true" size={28} />

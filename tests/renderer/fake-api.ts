@@ -238,6 +238,18 @@ export function createFakeApi(snapshot: CategorySnapshot): DnfApi {
       ok: true,
       value: { gameDirectory },
     }),
+    getPatchLibraryDirectory: async () => ({
+      ok: true,
+      value: { patchLibraryDirectory: "D:\\Patches" },
+    }),
+    selectPatchLibraryDirectory: async () => ({
+      ok: true,
+      value: { patchLibraryDirectory: "D:\\Patches" },
+    }),
+    setPatchLibraryDirectory: async ({ patchLibraryDirectory }) => ({
+      ok: true,
+      value: { patchLibraryDirectory },
+    }),
     openExternalUrl: async () => ({ ok: true, value: null }),
     windowControls: {
       getState: async () => ({ ok: true, value: { isMaximized: false } }),

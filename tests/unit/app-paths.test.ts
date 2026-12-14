@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { resolveAppPaths, resolveRuntimeAppPaths } from "../../src/main/app-paths";
+import {
+  applyLibraryDirectory,
+  resolveAppPaths,
+  resolveRuntimeAppPaths,
+} from "../../src/main/app-paths";
 
 describe("application paths", () => {
   it("places portable data beside the user-visible executable", () => {
@@ -56,5 +60,22 @@ describe("application paths", () => {
 
     expect(paths.dataRoot).toBe("C:\\workspace\\dnf-rewrite\\data");
     expect(paths.libraryRoot).toBe("C:\\workspace\\dnf-rewrite\\patch-categories");
+  });
+
+  it("replaces only the library root for a configured patch library", () => {
+    const paths = resolveAppPaths({
+      mode: "development",
+      projectRoot: "C:\\workspace\\dnf-rewrite",
+    });
+
+    expect(applyLibraryDirectory(paths, "E:\\Patch Library")).toEqual({
+      dataRoot: "C:\\workspace\\dnf-rewrite\\data",
+      libraryRoot: "E:\\Patch Library",
+    });
+    expect(applyLibraryDirectory(paths, "")).toEqual({
+      dataRoot: "C:\\workspace\\dnf-rewrite\\data",
+      libraryRoot: "C:\\workspace\\dnf-rewrite\\data\\empty-library",
+    });
+    expect(applyLibraryDirectory(paths, null)).toBe(paths);
   });
 });

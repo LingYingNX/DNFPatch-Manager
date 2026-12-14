@@ -11,12 +11,17 @@ Electron 主进程、预加载桥、渲染进程 React UI 与共享类型。补�
 | 路径 | 职责 |
 |------|------|
 | `src/main/` | Electron 窗口、生命周期、`ipc/` 处理器、资源协议 |
+| `src/main/desktop-runtime.ts` | 当前补丁库的 module graph（扫描、分组、安装、预览、设置 binding） |
+| `src/main/desktop-session.ts` | 当前库的启动、切换、handler 重注册与 runtime dispose |
+| `src/main/ipc/directory-settings-ipc.ts` | `AppSettingsBinding` 与游戏目录/补丁资源库目录的 validate、in-use guard、persist |
 | `src/main/library-schemes.ts` | 自定义 scheme（`dnf-asset:` / `dnf-library:`）与特权声明，须与 `renderer/index.html` 的 CSP 同源 |
 | `src/main/library/video-preview-generator.ts` | BK2 预览生成：探测本机外部转换器，产出同名 JPG 封面与 MP4 |
 | `src/preload/` | `contextBridge` 暴露给渲染进程的 `DnfApi` |
 | `src/renderer/` | React 界面（`components/`、`styles/`、`workspace/`） |
+| `src/renderer/workspace/useDirectorySettings.ts` | 游戏目录与补丁资源库目录的统一 save/select/busy/notice 状态 |
 | `src/core/` | 按业务域拆分的逻辑，不得依赖 renderer 组件 |
 | `src/core/application/category-relocation-service.ts` | 分类改名/移动时统一迁移目录、安装记录、组、预览、预设、排序与样式 |
+| `src/core/groups/live-group-members.ts` | 组 live member 的唯一判定，安装源、扫描和开关装饰共用 |
 | `src/main/library/scan-cache.ts` | 扫描结果短时缓存与目录变化失效 |
 | `src/core/paths/relative-path.ts` | 主进程侧相对路径工具（父路径、`.npk` 判断、`win32.normalize` 身份） |
 | `src/shared/path-key.ts` | 主/渲染进程共用的纯字符串路径键（`pathKey`、`isPathWithin`） |
@@ -73,6 +78,8 @@ pnpm build
 ## House Rules (project-specific)
 
 - 改 `src/shared/contracts.ts` 的 `APP_VERSION` 时，必须同步 `package.json` 版本与 Git 标签。
+- 库根切换统一经 `DesktopSession`/`DesktopRuntime`；`registerIpc` 只注册 handler，不在 handler registry 里构建 service graph。
+- 移动、回收和分类删除不得各自判断 `GAME_DIRECTORY_REQUIRED`；统一经 `LibraryLifecycleService`，安装不可用时由 module 内部降级。
 - 外观相关 CSS 变量由 `src/renderer/workspace/useAppearance.ts` 统一写入，不要在组件里另起变量名。
 - 分类排序：`scanCategory` / `scanCategoryTree` 的 `savedOrders` 是显示顺序的唯一输入。改名、新建或固化同级顺序前必须传入 `categoryOrder.getAll()` 的结果；未记录的分类会回落到 `byName`，不能只改顺序记录而不迁移或固化。回归测试要覆盖“从未排序过”和“陈旧且不完整记录”两类场景（见 ERR-20260920-004 / ERR-20260920-005）。
 - 分类改名/移动必须调用 `core/application/category-relocation-service.ts`，同时迁移安装记录、组、预览、预设、排序与样式；不要只重命名目录。
@@ -113,6 +120,7 @@ pnpm build
 | 状态读取回退默认值 | `core/state/atomic-json-store.ts` 的 `readOrFallback` | 勿重写 `STATE_MISSING` 分支 |
 | 回收站相对路径越界校验 | `core/recycle/recycle-items.ts` 的 `resolveRecyclePath` | 回收站根与库根不同，**不要**改用 `resolveLibraryPath` |
 | 判断是否为工作区项目拖拽 | `renderer/workspace/item-drag.ts` 的 `isWorkspaceItemsDrag` | 勿写本地副本（曾在 `ItemWorkspace`/`CategoryTree` 各有一份） |
+| 组成员是否为 live member | `core/groups/live-group-members.ts` 的 `listLiveGroupMembers` | 安装源、分类扫描、组扫描和开关装饰统一复用；缺失、目录、扩展名不符都跳过 |
 
 约束：
 

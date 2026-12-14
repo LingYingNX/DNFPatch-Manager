@@ -13,11 +13,11 @@ import {
 } from "../../shared/appearance-contracts";
 import { type ApiResult, IPC_CHANNELS } from "../../shared/ipc-contracts";
 import { apiError, toApiResult } from "./api-result";
-import type { GameDirectoryBinding } from "./game-directory-ipc";
+import type { AppSettingsBinding } from "./directory-settings-ipc";
 import { createValidatedHandler } from "./validated-handler";
 
 type Dependencies = {
-  readonly binding: GameDirectoryBinding;
+  readonly binding: AppSettingsBinding;
   readonly mutationMutex: AsyncMutex;
   readonly wallpaper: WallpaperService;
   readonly window: BrowserWindow;
@@ -34,7 +34,7 @@ function wallpaperDto(value: WallpaperState): WallpaperDto {
 }
 
 function state(
-  binding: GameDirectoryBinding,
+  binding: AppSettingsBinding,
   wallpaperState: Awaited<ReturnType<WallpaperService["read"]>>,
 ): ApiResult<AppearanceResult> {
   const settings = binding.getSettings();

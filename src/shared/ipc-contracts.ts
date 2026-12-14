@@ -89,6 +89,9 @@ export type MoveCategoryRequest = z.input<typeof MoveCategoryRequestSchema>;
 export const SetGameDirectoryRequestSchema = z.object({
   gameDirectory: z.string().trim().min(1).max(32767),
 });
+export const SetPatchLibraryDirectoryRequestSchema = z.object({
+  patchLibraryDirectory: z.string().trim().max(32767),
+});
 export const OpenExternalUrlRequestSchema = z.object({
   url: z.union([
     z.literal("https://afdian.com/a/naixu"),
@@ -308,6 +311,9 @@ export const IPC_CHANNELS = {
   getGameDirectory: "installation:get-game-directory",
   selectGameDirectory: "installation:select-game-directory",
   setGameDirectory: "installation:set-game-directory",
+  getPatchLibraryDirectory: "library:get-patch-directory",
+  selectPatchLibraryDirectory: "library:select-patch-directory",
+  setPatchLibraryDirectory: "library:set-patch-directory",
   openExternalUrl: "system:open-external-url",
   getWindowState: "window:get-state",
   minimizeWindow: "window:minimize",
@@ -436,6 +442,15 @@ export type DnfApi = {
   readonly setGameDirectory: (
     request: z.input<typeof SetGameDirectoryRequestSchema>,
   ) => Promise<ApiResult<{ readonly gameDirectory: string | null }>>;
+  readonly getPatchLibraryDirectory: () => Promise<
+    ApiResult<{ readonly patchLibraryDirectory: string }>
+  >;
+  readonly selectPatchLibraryDirectory: () => Promise<
+    ApiResult<{ readonly patchLibraryDirectory: string }>
+  >;
+  readonly setPatchLibraryDirectory: (
+    request: z.input<typeof SetPatchLibraryDirectoryRequestSchema>,
+  ) => Promise<ApiResult<{ readonly patchLibraryDirectory: string }>>;
   readonly openExternalUrl: (
     request: z.input<typeof OpenExternalUrlRequestSchema>,
   ) => Promise<ApiResult<null>>;

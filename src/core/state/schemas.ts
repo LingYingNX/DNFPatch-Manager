@@ -120,13 +120,19 @@ export function defaultAppearanceSettings(): AppearanceSettings {
 export const AppSettingsSchema = z.object({
   formatVersion: z.literal(1),
   gameDirectory: z.string().min(1).nullable(),
+  patchLibraryDirectory: z.string().max(32767).nullable().default(null),
   appearance: AppearanceSettingsSchema.default(defaultAppearanceSettings()),
 });
 
 export type AppSettings = z.infer<typeof AppSettingsSchema>;
 
 export function defaultAppSettings(): AppSettings {
-  return { formatVersion: 1, gameDirectory: null, appearance: defaultAppearanceSettings() };
+  return {
+    formatVersion: 1,
+    gameDirectory: null,
+    patchLibraryDirectory: null,
+    appearance: defaultAppearanceSettings(),
+  };
 }
 
 const ActivePatchPreviewBindingSchema = z.object({

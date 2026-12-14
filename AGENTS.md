@@ -117,7 +117,7 @@ pnpm doctor                      # react-doctor 诊断
 ### 工作范围
 
 - 只改任务点名的部分，不做顺手重构或重排。
-- 分类改名/移动统一经 `src/core/application/category-relocation-service.ts` 迁移目录与关联状态；补丁 hash 必须流式读取；扫描缓存由 `src/main/library/scan-cache.ts` 统一管理，键含排序与组状态，安装/预览装饰不缓存。
+- 分类改名/移动统一经 `src/core/application/category-relocation-service.ts` 迁移目录与关联状态；组成员 live member 统一走 `src/core/groups/live-group-members.ts` 的 `listLiveGroupMembers`，安装源、分类扫描、组详情和开关装饰不得各自判断；补丁 hash 必须流式读取；扫描缓存由 `src/main/library/scan-cache.ts` 统一管理，键含排序与组状态，安装/预览装饰不缓存。
 - OpenSpec：根目录存在 `openspec/` 时，先运行 `openspec list --json` 和 `openspec list --specs --json`；有未完成 tasks 的 change 用 `openspec-apply-change` 继续，全部完成则提示归档。
 - 发明新模式前，先读树内不少于 2 个相似模块再对齐。
 - 复用已有辅助；仅当没有现成覆盖时才新增依赖。

@@ -29,7 +29,7 @@ describe("game directory binding", () => {
     render(<App api={api} />);
 
     await openSettings();
-    const input = await screen.findByRole("textbox");
+    const input = await screen.findByRole("textbox", { name: "游戏目录" });
     await waitFor(() => expect(input).not.toBeDisabled());
     fireEvent.change(input, { target: { value: "D:\\Games\\MyGame\\Long Path" } });
     fireEvent.blur(input);
@@ -55,7 +55,7 @@ describe("game directory binding", () => {
     await screen.findByRole("main", { name: "补丁工作区" });
     expect(screen.queryByRole("button", { name: "游戏目录已设置" })).not.toBeInTheDocument();
     await openSettings();
-    const input = await screen.findByRole("textbox");
+    const input = await screen.findByRole("textbox", { name: "游戏目录" });
     expect(input).toHaveValue("D:\\Games\\地下城与勇士");
   });
 
@@ -74,7 +74,9 @@ describe("game directory binding", () => {
     await openSettings();
     fireEvent.click(await screen.findByRole("button", { name: "浏览" }));
     expect(selectCount).toBe(1);
-    await waitFor(() => expect(screen.getByRole("textbox")).toHaveValue("D:\\DNF"));
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "游戏目录" })).toHaveValue("D:\\DNF"),
+    );
   });
 
   it("surfaces a persisted-settings read failure", async () => {
@@ -104,7 +106,9 @@ describe("game directory binding", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("读取游戏目录设置失败");
     await openSettings();
     fireEvent.click(await screen.findByRole("button", { name: "浏览" }));
-    await waitFor(() => expect(screen.getByRole("textbox")).toHaveValue("D:\\DNF"));
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "游戏目录" })).toHaveValue("D:\\DNF"),
+    );
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });

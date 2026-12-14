@@ -5,7 +5,7 @@ import type { NavigationSelection, ViewMode } from "../workspace/model";
 import { workspaceItemKey, workspaceItemReference } from "../workspace/model";
 import { useAppearance } from "../workspace/useAppearance";
 import { useAppUpdate } from "../workspace/useAppUpdate";
-import { useGameDirectory } from "../workspace/useGameDirectory";
+import { useDirectorySettings } from "../workspace/useDirectorySettings";
 import { useItemSelection } from "../workspace/useItemSelection";
 import { usePresets } from "../workspace/usePresets";
 import { useRecoveryState } from "../workspace/useRecoveryState";
@@ -47,6 +47,7 @@ function moveTargets(snapshot: CategorySnapshot | null): readonly MoveTarget[] {
 
 export function WorkspaceApp({ client }: WorkspaceAppProps): React.JSX.Element {
   const [navigation, setNavigation] = useState<NavigationSelection>({ kind: "all" });
+  const [libraryRevision, setLibraryRevision] = useState(0);
   const workspaceScope =
     navigation.kind === "category"
       ? "category"
@@ -59,10 +60,10 @@ export function WorkspaceApp({ client }: WorkspaceAppProps): React.JSX.Element {
   const workspace = useWorkspace(
     client,
     activeGroupId === null
-      ? { scope: workspaceScope }
-      : { groupId: activeGroupId, scope: workspaceScope },
+      ? { libraryRevision, scope: workspaceScope }
+      : { groupId: activeGroupId, libraryRevision, scope: workspaceScope },
   );
-  const gameDirectory = useGameDirectory(client);
+  const directorySettings = useDirectorySettings(client);
   const appUpdate = useAppUpdate(client);
   const selection = useItemSelection(workspace.visibleItems);
   const presets = usePresets(client, {
@@ -85,7 +86,7 @@ export function WorkspaceApp({ client }: WorkspaceAppProps): React.JSX.Element {
   const [operationBusy, setOperationBusy] = useState(false);
   const [busyItemKeys, setBusyItemKeys] = useState<ReadonlySet<string>>(new Set());
   const [viewMode, setViewMode] = useState<ViewMode>("grid");
-  const notice = gameDirectory.notice ?? workspace.notice;
+  const notice = directorySettings.notice ?? workspace.notice;
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SIDEBAR_WIDTH);
@@ -97,7 +98,7 @@ export function WorkspaceApp({ client }: WorkspaceAppProps): React.JSX.Element {
 
   const dismissNotice = useCallback((): void => {
     setNoticeLeaving(true);
-    gameDirectory.showNotice(null);
+    directorySettings.clearNotice();
     workspace.showNotice(null);
     // 等 CSS 淡出过渡播完再卸载元素；重复触发时重置计时，卸载时统一清理。
     if (leavingTimerRef.current !== null) {
@@ -107,7 +108,7 @@ export function WorkspaceApp({ client }: WorkspaceAppProps): React.JSX.Element {
       leavingTimerRef.current = null;
       setNoticeLeaving(false);
     }, 320);
-  }, [gameDirectory.showNotice, workspace.showNotice]);
+  }, [directorySettings.clearNotice, workspace.showNotice]);
 
   useEffect(
     () => () => {
@@ -151,6 +152,16 @@ export function WorkspaceApp({ client }: WorkspaceAppProps): React.JSX.Element {
           : "",
     );
   };
+
+  useEffect(() => {
+    if (client === undefined) return;
+    return client.subscribeLibraryChanges((event) => {
+      if (event.kind !== "patch-library-changed") return;
+      setNavigation({ kind: "all" });
+      workspace.setCategoryPath("");
+      setLibraryRevision((revision) => revision + 1);
+    });
+  }, [client, workspace.setCategoryPath]);
 
   const itemWorkspace =
     navigation.kind === "community" ? (
@@ -415,10 +426,7 @@ export function WorkspaceApp({ client }: WorkspaceAppProps): React.JSX.Element {
       {settingsOpen ? (
         <SettingsDialog
           currentVersion={client?.appInfo.version ?? "1.3.1"}
-          gameDirectory={gameDirectory.gameDirectory}
-          gameDirectoryBusy={
-            gameDirectory.loading || gameDirectory.selecting || gameDirectory.saving
-          }
+          directorySettings={directorySettings}
           onClose={() => setSettingsOpen(false)}
           onOpenExternalUrl={(url) => {
             if (client === undefined) return;
@@ -427,8 +435,6 @@ export function WorkspaceApp({ client }: WorkspaceAppProps): React.JSX.Element {
                 workspace.showNotice({ tone: "error", message: result.error.message });
             });
           }}
-          onSelectGameDirectory={gameDirectory.select}
-          onSetGameDirectory={gameDirectory.save}
           update={appUpdate}
         />
       ) : null}

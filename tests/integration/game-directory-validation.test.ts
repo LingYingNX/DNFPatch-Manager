@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { parseGameRoot } from "../../src/main/app-paths";
 import { apiError } from "../../src/main/ipc/api-result";
-import { assertGameRootHasSubdirectories } from "../../src/main/ipc/game-directory-ipc";
+import { assertGameRootHasSubdirectories } from "../../src/main/ipc/directory-settings-ipc";
 
 const temporaryDirectories: string[] = [];
 

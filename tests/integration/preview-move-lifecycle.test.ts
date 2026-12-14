@@ -15,6 +15,7 @@ import { createPreviewService } from "../../src/core/previews/preview-service";
 import { createPreviewStateStore } from "../../src/core/previews/preview-state";
 import { createRecycleService } from "../../src/core/recycle/recycle-service";
 import { parseGameRoot, resolveAppPaths } from "../../src/main/app-paths";
+import { ok } from "../../src/shared/result";
 
 const temporaryDirectories: string[] = [];
 const previewId = "01234567-89ab-4cde-8fab-0123456789ab";
@@ -51,7 +52,7 @@ async function createFixture() {
     createLibraryLifecycleService({
       groups,
       libraryRoot: paths.libraryRoot,
-      install,
+      install: () => ok(install),
       previews,
       recycle: createRecycleService(paths),
       executeTransaction,

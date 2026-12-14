@@ -30,6 +30,10 @@ export function parseGameRoot(value: string): GameRoot {
   return GameRootSchema.parse(win32.resolve(value));
 }
 
+export function parseLibraryRoot(value: string): LibraryRoot {
+  return LibraryRootSchema.parse(win32.resolve(value));
+}
+
 class UnreachableAppModeError extends Error {
   override readonly name = "UnreachableAppModeError";
 
@@ -82,4 +86,15 @@ export function resolveRuntimeAppPaths(input: {
     mode: "portable",
     executableDirectory,
   });
+}
+
+export function applyLibraryDirectory(paths: AppPaths, libraryDirectory: string | null): AppPaths {
+  if (libraryDirectory === null) return paths;
+  if (libraryDirectory.trim().length === 0) {
+    return {
+      ...paths,
+      libraryRoot: LibraryRootSchema.parse(win32.join(paths.dataRoot, "empty-library")),
+    };
+  }
+  return { ...paths, libraryRoot: parseLibraryRoot(libraryDirectory) };
 }

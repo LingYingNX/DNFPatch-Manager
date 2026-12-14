@@ -21,6 +21,7 @@ const electronMocks = vi.hoisted(() => ({
 }));
 
 vi.mock("electron", () => ({
+  app: { relaunch: vi.fn(), exit: vi.fn() },
   dialog: { showOpenDialog: electronMocks.showOpenDialog },
   ipcMain: {
     handle: (channel: string, handler: (...args: unknown[]) => Promise<unknown>) => {

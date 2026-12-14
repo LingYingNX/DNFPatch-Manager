@@ -1,36 +1,13 @@
-import { mkdir, stat } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import { win32 } from "node:path";
 import { type BrowserWindow, ipcMain, shell } from "electron";
 import type { ZodType } from "zod";
-import { createCategoryDeleteService } from "../../core/application/category-delete-service";
-import { createCategoryRelocationService } from "../../core/application/category-relocation-service";
-import {
-  createLibraryLifecycleService,
-  dissolveGroupLifecycle,
-} from "../../core/application/library-lifecycle-service";
-import { createManagedImageAssets } from "../../core/assets/managed-image-assets";
-import { createAsyncMutex } from "../../core/concurrency/async-mutex";
-import { configureTransactionRecovery } from "../../core/filesystem/file-transaction";
-import { createVirtualGroupService } from "../../core/groups/group-service";
-import { migrateLegacyGroups } from "../../core/groups/legacy-group-migration";
-import {
-  createInstallationStateStore,
-  readInstallationState,
-} from "../../core/install/installation-state";
-import { createCategoryCommands } from "../../core/library/category-commands";
-import { createCategoryOrderService } from "../../core/library/category-order-service";
-import { createCategoryStyleService } from "../../core/library/category-style-service";
-import { createLibraryCommands } from "../../core/library/library-commands";
+import { dissolveGroupLifecycle } from "../../core/application/library-lifecycle-service";
+import { listLiveGroupMembers } from "../../core/groups/live-group-members";
+import { readInstallationState } from "../../core/install/installation-state";
 import { scanCategory, scanGroup } from "../../core/library/scanner";
 import { resolveLibraryPath } from "../../core/paths/library-path";
-import { createPresetService } from "../../core/presets/preset-service";
-import { createPresetStateStore } from "../../core/presets/preset-state";
-import { createPreviewService } from "../../core/previews/preview-service";
-import { createPreviewStateStore } from "../../core/previews/preview-state";
-import { createRecycleService } from "../../core/recycle/recycle-service";
 import { emptyInstallationState, emptyPreviewState } from "../../core/state/schemas";
-import { createWallpaperService } from "../../core/wallpapers/wallpaper-service";
-import { createWallpaperStateStore } from "../../core/wallpapers/wallpaper-state";
 import {
   AddGroupMembersRequestSchema,
   type ApiResult,
@@ -51,12 +28,9 @@ import {
   ScanRequestSchema,
 } from "../../shared/ipc-contracts";
 import { isLibraryPatchPath } from "../../shared/library-patch-extensions";
-import type { AppPaths } from "../app-paths";
-import { createScanCache } from "../library/scan-cache";
-import {
-  collectMissingVideoPreviews,
-  createVideoPreviewScheduler,
-} from "../library/video-preview-scheduler";
+import type { AppPaths, LibraryRoot } from "../app-paths";
+import { createDesktopRuntime, type DesktopRuntime } from "../desktop-runtime";
+import { collectMissingVideoPreviews } from "../library/video-preview-scheduler";
 import { apiError, toApiResult } from "./api-result";
 import { registerAppearanceIpc } from "./appearance-ipc";
 import { pinCurrentSiblingOrder, registerCategoryCommandIpc } from "./category-command-ipc";
@@ -68,14 +42,15 @@ import {
   decorateSnapshotWithInstallation,
   decorateSnapshotWithPreviews,
 } from "./decorate-snapshot";
-import { registerGameDirectoryIpc } from "./game-directory-ipc";
 import { registerMoveIpc } from "./move-ipc";
 import { registerPresetIpc } from "./preset-ipc";
 import { registerPreviewIpc } from "./preview-ipc";
-import { inspectRecoveryState, registerRecoveryMode } from "./recovery-mode";
+import { registerRecoveryMode } from "./recovery-mode";
 import { registerUpdateIpc } from "./update-ipc";
 import { createValidatedHandler } from "./validated-handler";
 import { registerWindowControlsIpc } from "./window-controls-ipc";
+
+let compatibilityRuntime: DesktopRuntime | null = null;
 
 function register<T, U>(
   channel: string,
@@ -87,136 +62,67 @@ function register<T, U>(
   ipcMain.handle(channel, (_event, input: unknown) => handler(input));
 }
 
+function isDesktopRuntime(value: DesktopRuntime | AppPaths): value is DesktopRuntime {
+  return "dispose" in value;
+}
+
 export async function registerIpc(
   window: BrowserWindow,
-  paths: AppPaths,
+  runtimeOrPaths: DesktopRuntime | AppPaths,
   isPackaged: boolean,
+  defaultLibraryRoot?: LibraryRoot,
 ): Promise<void> {
-  await Promise.all([
-    mkdir(paths.dataRoot, { recursive: true }),
-    mkdir(paths.libraryRoot, { recursive: true }),
-  ]);
-  const recoveryState = await inspectRecoveryState(paths);
-  configureTransactionRecovery(paths.dataRoot);
-  registerWindowControlsIpc(window);
-  const installationStore = createInstallationStateStore(
-    win32.join(paths.dataRoot, "installation-state.json"),
-  );
-  const groups = createVirtualGroupService({
-    dataRoot: paths.dataRoot,
-    libraryRoot: paths.libraryRoot,
-  });
-  const commands = createLibraryCommands({ dataRoot: paths.dataRoot, groups });
-  const previewAssets = createManagedImageAssets({
-    assetsRoot: win32.join(paths.dataRoot, "previews"),
-    kind: "preview",
-  });
-  const previewStore = createPreviewStateStore(win32.join(paths.dataRoot, "previews.json"));
-  const previews = createPreviewService({
-    assets: previewAssets,
-    store: previewStore,
-  });
-  // 只读恢复模式不得再迁移或改写用户文件。
-  if (!recoveryState.readOnly) {
-    const legacyMigration = await migrateLegacyGroups({
-      groups,
-      libraryRoot: paths.libraryRoot,
-      previews,
+  let runtime: DesktopRuntime;
+  if (isDesktopRuntime(runtimeOrPaths)) {
+    runtime = runtimeOrPaths;
+  } else {
+    compatibilityRuntime?.dispose();
+    compatibilityRuntime = null;
+    runtime = await createDesktopRuntime({
+      defaultLibraryRoot: defaultLibraryRoot ?? runtimeOrPaths.libraryRoot,
+      onPatchLibraryChanged: undefined,
+      paths: runtimeOrPaths,
+      window,
     });
-    if (!legacyMigration.ok) {
-      console.error("Legacy patch-group migration failed", legacyMigration.error);
-    }
-    const patchPreviewMigration = await previews.migratePatchBindingsToLibrary(paths.libraryRoot);
-    if (!patchPreviewMigration.ok) {
-      console.error("Legacy patch preview migration failed", patchPreviewMigration.error);
+    compatibilityRuntime = runtime;
+    if (typeof window.once === "function") {
+      window.once("closed", () => {
+        runtime.dispose();
+        if (compatibilityRuntime === runtime) compatibilityRuntime = null;
+      });
     }
   }
-  const wallpaperAssets = createManagedImageAssets({
-    assetsRoot: win32.join(paths.dataRoot, "wallpapers"),
-    kind: "wallpaper",
-  });
-  const wallpaper = createWallpaperService({
-    assets: wallpaperAssets,
-    store: createWallpaperStateStore(win32.join(paths.dataRoot, "wallpapers.json")),
-  });
-  const recycle = createRecycleService({ ...paths, groups, previews });
-  const categoryOrder = createCategoryOrderService(
-    win32.join(paths.dataRoot, "category-order.json"),
-  );
-  const categoryStyle = createCategoryStyleService(
-    win32.join(paths.dataRoot, "category-styles.json"),
-  );
-  // 库根固定为 <应用根>\patch-categories，父目录即应用根；安装/便携版的转换器
-  // 随 extraResources 打在 <应用根>\resources\tools\bink2nvenc，需把 resourcesPath
-  // 一并作为搜索根（开发模式下该目录不存在，探测自然跳过）。
-  const videoToolRoots = [win32.dirname(paths.libraryRoot), process.resourcesPath];
-  const scanCache = createScanCache(paths.libraryRoot);
-  if (typeof window.once === "function") {
-    window.once("closed", () => scanCache.dispose());
-  }
 
-  // 手动复制进库的 .bk2 不经过导入 IPC，只在扫描后发现缺预览时后台补生成。
-  // 导入与扫描共用同一个串行调度器：转换器进程可能驻留，不允许两批并发。
-  const videoPreviewScheduler = createVideoPreviewScheduler({
-    libraryRoot: paths.libraryRoot,
-    searchRoots: videoToolRoots,
-    onGenerated: (relativePaths) => {
-      if (!window.isDestroyed()) {
-        window.webContents.send(IPC_CHANNELS.libraryChanged, {
-          kind: "video-previews-generated",
-          relativePaths: [...relativePaths],
-        });
-      }
-    },
-  });
-  registerCategoryStyleIpc(categoryStyle);
-
-  const mutationMutex = createAsyncMutex();
-  const binding = await registerGameDirectoryIpc(window, paths, mutationMutex, groups);
-  const { getInstallService } = binding;
-  const presetService = createPresetService({
-    getInstallService: () => {
-      const result = getInstallService();
-      return result.ok ? result : { ok: false, error: { code: result.error.code } };
-    },
-    libraryRoot: paths.libraryRoot,
-    store: createPresetStateStore(win32.join(paths.dataRoot, "presets.json")),
-  });
-  const categoryRelocation = createCategoryRelocationService({
-    commands: createCategoryCommands(paths.libraryRoot),
-    groups,
-    previews,
-    presets: presetService,
+  const {
+    binding,
+    categoryDelete,
     categoryOrder,
+    categoryRelocation,
     categoryStyle,
-    getInstallService,
-  });
+    commands,
+    groups,
+    installationStore,
+    libraryLifecycle,
+    mutationMutex,
+    paths,
+    presetService,
+    previewAssets,
+    previews,
+    recoveryState,
+    recycle,
+    scanCache,
+    videoPreviewScheduler,
+  } = runtime;
+  const { getInstallService } = binding;
+
+  registerWindowControlsIpc(window);
+  registerCategoryStyleIpc(categoryStyle);
   registerCategoryTransferIpc({
     categoryOrder,
-    categoryStyle,
     mutationMutex,
     paths,
     relocateCategory: async (request) => toApiResult(await categoryRelocation.move(request)),
     enqueueVideoPreviews: (relativePaths) => videoPreviewScheduler.schedule(relativePaths),
-  });
-  const categoryDelete = createCategoryDeleteService({
-    groups,
-    libraryRoot: paths.libraryRoot,
-    recycleMany: async (items) => {
-      const install = getInstallService();
-      if (!install.ok && install.error.code !== "GAME_DIRECTORY_REQUIRED") return install;
-      const result = install.ok
-        ? await createLibraryLifecycleService({
-            groups,
-            libraryRoot: paths.libraryRoot,
-            install: install.value,
-            previews,
-            presets: presetService,
-            recycle,
-          }).recycleMany(items)
-        : await recycle.recycleMany(items);
-      return result.ok ? { ok: true, value: result.value } : { ok: false, error: result.error };
-    },
   });
   registerCategoryCommandIpc({
     deleteCategory: (request) =>
@@ -241,7 +147,7 @@ export async function registerIpc(
     mutationMutex,
   });
   registerPresetIpc({ service: presetService, mutationMutex });
-  registerAppearanceIpc({ binding, mutationMutex, wallpaper, window });
+  registerAppearanceIpc({ binding, mutationMutex, wallpaper: runtime.wallpaper, window });
   registerPreviewIpc({ libraryRoot: paths.libraryRoot, mutationMutex, previews, window });
 
   register(IPC_CHANNELS.scan, ScanRequestSchema, async (request) => {
@@ -281,14 +187,19 @@ export async function registerIpc(
     if (!groupState.ok && !recoveryState.readOnly) {
       return { ok: false, error: apiError(groupState.error.code) };
     }
-    const groupMemberPaths = new Map(
-      groupState.ok
-        ? groupState.value.groups.map((group) => [group.id, group.memberRelativePaths] as const)
-        : [],
-    );
-    // 扫描不等待补生成：转换在后台串行跑，完成后推送事件让渲染进程重新扫描。
-    // 根目录的「全部」快照包含整个库，不能因此把全库缺预览的 BK2 一次性排队；
-    // 只处理库根直属文件，子目录里的补丁等用户点进对应分类再生成。
+    const groupMemberPaths = new Map<string, readonly string[]>();
+    if (groupState.ok) {
+      for (const group of groupState.value.groups) {
+        const liveMembers = await listLiveGroupMembers(paths.libraryRoot, group);
+        if (!liveMembers.ok) {
+          return { ok: false, error: apiError("LIBRARY_IO") };
+        }
+        groupMemberPaths.set(
+          group.id,
+          liveMembers.value.map((member) => member.relativePath),
+        );
+      }
+    }
     const missingPreviews = collectMissingVideoPreviews(scanned.value.patches);
     videoPreviewScheduler.schedule(
       request.relativePath === ""
@@ -393,52 +304,20 @@ export async function registerIpc(
   );
 
   registerMoveIpc({
-    getInstallService,
-    groups,
+    lifecycle: libraryLifecycle,
     mutationMutex,
-    paths,
-    previews,
-    presets: presetService,
-    recycle,
   });
 
   register(IPC_CHANNELS.recycleItem, RecycleRequestSchema, (request) =>
     mutationMutex.runExclusive(async () => {
-      const install = getInstallService();
-      if (install.ok) {
-        const lifecycle = createLibraryLifecycleService({
-          groups,
-          libraryRoot: paths.libraryRoot,
-          install: install.value,
-          previews,
-          presets: presetService,
-          recycle,
-        });
-        const result = await lifecycle.recycle(request);
-        return result.ok ? { ok: true, value: { id: result.value.entry.id } } : toApiResult(result);
-      }
-      if (install.error.code !== "GAME_DIRECTORY_REQUIRED") {
-        return install;
-      }
-      const result = await recycle.recycle(request);
+      const result = await libraryLifecycle.recycle(request);
       return result.ok ? { ok: true, value: { id: result.value.entry.id } } : toApiResult(result);
     }),
   );
 
   register(IPC_CHANNELS.recycleItems, RecycleBatchRequestSchema, (request) =>
     mutationMutex.runExclusive(async () => {
-      const install = getInstallService();
-      if (!install.ok && install.error.code !== "GAME_DIRECTORY_REQUIRED") return install;
-      const result = install.ok
-        ? await createLibraryLifecycleService({
-            groups,
-            libraryRoot: paths.libraryRoot,
-            install: install.value,
-            previews,
-            presets: presetService,
-            recycle,
-          }).recycleMany(request.items)
-        : await recycle.recycleMany(request.items);
+      const result = await libraryLifecycle.recycleMany(request.items);
       return result.ok
         ? { ok: true, value: { ids: result.value.entries.map((entry) => entry.id) } }
         : toApiResult(result);

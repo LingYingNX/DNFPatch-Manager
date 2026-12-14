@@ -28,7 +28,7 @@ import type { RecycleEntry } from "../state/schemas";
 type LibraryLifecycleOptions = {
   readonly groups?: VirtualGroupService | undefined;
   readonly libraryRoot: LibraryRoot;
-  readonly install: InstallService;
+  readonly install: () => Result<InstallService, { readonly code: string }>;
   readonly previews?: PreviewService | undefined;
   readonly presets?: PresetService | undefined;
   readonly recycle: RecycleService;
@@ -143,9 +143,15 @@ export function createLibraryLifecycleService(
   options: LibraryLifecycleOptions,
 ): LibraryLifecycleService {
   const executeTransaction = options.executeTransaction ?? executeFileTransaction;
+  const installAvailable = (): Result<InstallService, { readonly code: string }> =>
+    options.install();
   return {
     async recycleMany(items) {
-      const disablePlan = await options.install.prepareDisableMany(items);
+      const install = installAvailable();
+      if (!install.ok && install.error.code !== "GAME_DIRECTORY_REQUIRED") return install;
+      const disablePlan = install.ok
+        ? await install.value.prepareDisableMany(items)
+        : ok({ steps: [], cleanup: async () => {} });
       if (!disablePlan.ok) return disablePlan;
       const recyclePlan = await options.recycle.prepareRecycleMany(items);
       if (!recyclePlan.ok) return recyclePlan;
@@ -176,7 +182,11 @@ export function createLibraryLifecycleService(
         request.targetDirectoryRelativePath,
       );
       if (!relocations.ok) return relocations;
-      const installationPlan = await options.install.prepareRelocateMany(relocations.value);
+      const install = installAvailable();
+      if (!install.ok && install.error.code !== "GAME_DIRECTORY_REQUIRED") return install;
+      const installationPlan = install.ok
+        ? await install.value.prepareRelocateMany(relocations.value)
+        : ok({ steps: [] });
       if (!installationPlan.ok) return installationPlan;
       const previewPlan = options.previews
         ? await options.previews.prepareMoveMany(relocations.value)
@@ -227,7 +237,11 @@ export function createLibraryLifecycleService(
         if (!expanded.ok) return expanded;
         relocations = expanded.value;
       }
-      const installationPlan = await options.install.prepareRelocateMany(relocations);
+      const install = installAvailable();
+      if (!install.ok && install.error.code !== "GAME_DIRECTORY_REQUIRED") return install;
+      const installationPlan = install.ok
+        ? await install.value.prepareRelocateMany(relocations)
+        : ok({ steps: [] });
       if (!installationPlan.ok) return installationPlan;
       const previewPlan = options.previews
         ? await options.previews.prepareMoveMany(relocations)

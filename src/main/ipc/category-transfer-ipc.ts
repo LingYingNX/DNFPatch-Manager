@@ -1,10 +1,7 @@
-import { win32 } from "node:path";
 import { ipcMain } from "electron";
 import type { z } from "zod";
 import type { AsyncMutex } from "../../core/concurrency/async-mutex";
-import { createCategoryCommands } from "../../core/library/category-commands";
 import type { CategoryOrderService } from "../../core/library/category-order-service";
-import type { CategoryStyleService } from "../../core/library/category-style-service";
 import { importPatches } from "../../core/library/import-patches";
 import {
   type ApiResult,
@@ -14,7 +11,6 @@ import {
   MoveCategoryRequestSchema,
 } from "../../shared/ipc-contracts";
 import { isVideoPatchPath } from "../../shared/library-patch-extensions";
-import { pathKey } from "../../shared/path-key";
 import type { AppPaths } from "../app-paths";
 import { toApiResult } from "./api-result";
 import { createValidatedHandler } from "./validated-handler";
@@ -22,9 +18,8 @@ import { createValidatedHandler } from "./validated-handler";
 type CategoryTransferDependencies = {
   readonly categoryOrder: CategoryOrderService;
   readonly paths: AppPaths;
-  readonly categoryStyle?: CategoryStyleService;
   readonly mutationMutex?: AsyncMutex;
-  readonly relocateCategory?: (
+  readonly relocateCategory: (
     request: z.infer<typeof MoveCategoryRequestSchema>,
   ) => Promise<ApiResult<{ readonly relativePath: string }>>;
   /** 把 BK2 预览生成交给后台调度器：导入只负责复制，不等待转换。 */
@@ -34,13 +29,10 @@ type CategoryTransferDependencies = {
 export function registerCategoryTransferIpc({
   categoryOrder,
   paths,
-  categoryStyle,
   mutationMutex,
   relocateCategory,
   enqueueVideoPreviews,
 }: CategoryTransferDependencies): void {
-  const categories = createCategoryCommands(paths.libraryRoot);
-
   ipcMain.removeHandler(IPC_CHANNELS.importDroppedPatches);
   const importDropped = createValidatedHandler(
     ImportDroppedPatchesRequestSchema,
@@ -93,70 +85,9 @@ export function registerCategoryTransferIpc({
 
   ipcMain.removeHandler(IPC_CHANNELS.moveCategory);
   const moveCategoryHandler = createValidatedHandler(MoveCategoryRequestSchema, async (request) => {
-    if (relocateCategory !== undefined) {
-      return mutationMutex === undefined
-        ? relocateCategory(request)
-        : mutationMutex.runExclusive(() => relocateCategory(request));
-    }
-    const sourceRelativePath = request.sourceRelativePath.replaceAll("/", "\\");
-    const sourceParentRelativePath = win32.dirname(sourceRelativePath);
-    const normalizedSourceParent = sourceParentRelativePath === "." ? "" : sourceParentRelativePath;
-    const targetRelativePath = win32.join(
-      request.targetParentRelativePath,
-      win32.basename(sourceRelativePath),
-    );
-    const targetAtIndex = request.targetParentChildRelativePaths[request.targetIndex];
-    if (
-      pathKey(normalizedSourceParent) !== pathKey(request.sourceParentRelativePath) ||
-      request.sourceParentChildRelativePaths.some(
-        (path) => pathKey(path) === pathKey(sourceRelativePath),
-      ) ||
-      targetAtIndex === undefined ||
-      pathKey(targetAtIndex) !== pathKey(targetRelativePath)
-    ) {
-      return { ok: false, error: { code: "INVALID_INPUT", message: "请求参数无效" } };
-    }
-
-    const moved = await categories.move({
-      sourceRelativePath,
-      targetParentRelativePath: request.targetParentRelativePath,
-    });
-    if (!moved.ok) return toApiResult(moved);
-    const movedRelativePath = moved.value.relativePath;
-    const order = await categoryOrder.move({
-      sourceRelativePath,
-      targetRelativePath: movedRelativePath,
-      sourceParentRelativePath: request.sourceParentRelativePath,
-      sourceParentChildRelativePaths: request.sourceParentChildRelativePaths,
-      targetParentRelativePath: request.targetParentRelativePath,
-      targetParentChildRelativePaths: request.targetParentChildRelativePaths,
-    });
-    const rollback = async (): Promise<void> => {
-      await categories.move({
-        sourceRelativePath: movedRelativePath,
-        targetParentRelativePath: request.sourceParentRelativePath,
-      });
-    };
-    if (!order.ok) {
-      await rollback();
-      return toApiResult(order);
-    }
-    if (categoryStyle !== undefined) {
-      const styles = await categoryStyle.relocate(sourceRelativePath, movedRelativePath);
-      if (!styles.ok) {
-        await rollback();
-        await categoryOrder.move({
-          sourceRelativePath: movedRelativePath,
-          targetRelativePath: sourceRelativePath,
-          sourceParentRelativePath: request.targetParentRelativePath,
-          sourceParentChildRelativePaths: request.targetParentChildRelativePaths,
-          targetParentRelativePath: request.sourceParentRelativePath,
-          targetParentChildRelativePaths: request.sourceParentChildRelativePaths,
-        });
-        return toApiResult(styles);
-      }
-    }
-    return { ok: true, value: moved.value };
+    return mutationMutex === undefined
+      ? relocateCategory(request)
+      : mutationMutex.runExclusive(() => relocateCategory(request));
   });
   ipcMain.handle(IPC_CHANNELS.moveCategory, (_event, input: unknown) => moveCategoryHandler(input));
 }

@@ -26,6 +26,7 @@ const CANONICAL_FILES = {
   readOrFallback: ["src/core/state/atomic-json-store.ts"],
   resolveRecyclePath: ["src/core/recycle/recycle-items.ts"],
   isWorkspaceItemsDrag: ["src/renderer/workspace/item-drag.ts"],
+  listLiveGroupMembers: ["src/core/groups/live-group-members.ts"],
   // 以下两个在 category-commands / category-style-service 各有一份，
   // 因其归一化方式不同（win32.normalize / 去掉 .\ 前缀）而有意保留。
   normalizeRelativePath: [

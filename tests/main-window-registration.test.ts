@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   appListeners: new Map<string, () => void>(),
-  registerIpc: vi.fn(async (..._args: unknown[]) => undefined),
+  createDesktopSession: vi.fn(async (..._args: unknown[]) => undefined),
   requestSingleInstanceLock: vi.fn(() => true),
   setPath: vi.fn(),
   windows: [] as unknown[],
@@ -65,9 +65,19 @@ vi.mock("electron", () => {
 });
 
 vi.mock("../src/main/app-paths", () => ({
+  applyLibraryDirectory: (paths: unknown) => paths,
   resolveRuntimeAppPaths: () => ({ dataRoot: "data", libraryRoot: "library" }),
 }));
-vi.mock("../src/main/ipc/register-ipc", () => ({ registerIpc: mocks.registerIpc }));
+vi.mock("../src/core/appearance/appearance-settings", () => ({
+  createAppSettingsStore: () => ({}),
+  readAppSettings: async () => ({
+    ok: true,
+    value: { formatVersion: 1, gameDirectory: null, patchLibraryDirectory: null },
+  }),
+}));
+vi.mock("../src/main/desktop-session", () => ({
+  createDesktopSession: mocks.createDesktopSession,
+}));
 vi.mock("../src/main/managed-asset-protocol", () => ({
   registerLibraryPreviewProtocol: vi.fn(),
   registerManagedAssetProtocol: vi.fn(),
@@ -79,24 +89,26 @@ vi.mock("../src/main/window-placement", () => ({
 describe("main window registration", () => {
   afterEach(() => {
     mocks.appListeners.clear();
-    mocks.registerIpc.mockClear();
+    mocks.createDesktopSession.mockClear();
     mocks.requestSingleInstanceLock.mockClear();
     mocks.setPath.mockClear();
     mocks.windows.length = 0;
     vi.resetModules();
   });
 
-  it("registers IPC for a window reopened after application activation", async () => {
+  it("creates a desktop session for a window reopened after application activation", async () => {
     await import("../src/main/main");
-    await vi.waitFor(() => expect(mocks.registerIpc).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(mocks.createDesktopSession).toHaveBeenCalledTimes(1));
 
     const activate = mocks.appListeners.get("activate");
     expect(activate).toBeDefined();
     mocks.windows.length = 0;
     activate?.();
 
-    await vi.waitFor(() => expect(mocks.registerIpc).toHaveBeenCalledTimes(2));
-    expect(mocks.registerIpc.mock.calls[1]?.[0]).toBe(mocks.windows[0]);
+    await vi.waitFor(() => expect(mocks.createDesktopSession).toHaveBeenCalledTimes(2));
+    expect(mocks.createDesktopSession.mock.calls[1]?.[0]).toMatchObject({
+      window: mocks.windows[0],
+    });
   });
 
   it("stores Electron runtime data beside the application data", async () => {

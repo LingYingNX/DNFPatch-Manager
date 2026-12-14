@@ -5,6 +5,7 @@ import { isLibraryPatchPath } from "../../shared/library-patch-extensions";
 import { err, ok, type Result } from "../../shared/result";
 import { isNotFoundError } from "../filesystem/path-exists";
 import type { VirtualGroupService, VirtualGroupServiceError } from "../groups/group-service";
+import { listLiveGroupMembers } from "../groups/live-group-members";
 import { type LibraryPathError, resolveLibraryPath } from "../paths/library-path";
 
 export type InstallSource = {
@@ -34,25 +35,13 @@ export async function resolveInstallSources(
     if (groups === undefined) return err({ code: "GROUP_SERVICE_REQUIRED" });
     const group = await groups.get(item.groupId);
     if (!group.ok) return group;
-    const sources: InstallSource[] = [];
-    for (const relativePath of group.value.memberRelativePaths) {
-      const source = resolveLibraryPath(libraryRoot, relativePath);
-      if (!source.ok) return source;
-      try {
-        const metadata = await lstat(source.value);
-        if (!metadata.isFile() || !isLibraryPatchPath(relativePath)) {
-          continue;
-        }
-        sources.push({
-          name: win32.basename(relativePath),
-          sourcePath: source.value,
-          sourceRelativePath: relativePath,
-        });
-      } catch (error) {
-        if (isNotFoundError(error)) continue;
-        throw error;
-      }
-    }
+    const liveMembers = await listLiveGroupMembers(libraryRoot, group.value);
+    if (!liveMembers.ok) return err({ code: "SOURCE_IO" });
+    const sources: InstallSource[] = liveMembers.value.map((member) => ({
+      name: win32.basename(member.relativePath),
+      sourcePath: member.sourcePath,
+      sourceRelativePath: member.relativePath,
+    }));
     sources.sort(
       (left, right) =>
         left.name.localeCompare(right.name, "zh-CN") ||

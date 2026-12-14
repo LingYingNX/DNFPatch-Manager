@@ -132,6 +132,11 @@
   gap: 18px;
 }
 
+.settings-detail-sections {
+  display: grid;
+  gap: 28px;
+}
+
 .settings-detail-heading {
   display: grid;
   gap: 5px;

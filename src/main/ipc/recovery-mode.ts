@@ -29,6 +29,7 @@ const READ_CHANNELS = new Set<string>([
   IPC_CHANNELS.scanGroup,
   IPC_CHANNELS.listRecycle,
   IPC_CHANNELS.getGameDirectory,
+  IPC_CHANNELS.getPatchLibraryDirectory,
   IPC_CHANNELS.getPreviewState,
   IPC_CHANNELS.getAppearance,
   IPC_CHANNELS.getCategoryStyles,

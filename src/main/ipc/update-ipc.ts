@@ -13,6 +13,7 @@ type AutoUpdater = import("electron-updater").NsisUpdater;
 // 所以必须用 createRequire 且在打包环境里惰性加载。
 const requireCjs = createRequire(import.meta.url);
 const GITHUB_RELEASE_API = "https://api.github.com/repos/LingYingNX/DNFguanliqi/releases/tags";
+const registeredWindows = new WeakSet<BrowserWindow>();
 
 const loadAutoUpdater = (): AutoUpdater =>
   (requireCjs("electron-updater") as typeof import("electron-updater")).autoUpdater as AutoUpdater;
@@ -80,6 +81,8 @@ const resolveReleaseNotes = async (version: string, value: unknown): Promise<str
 };
 
 export function registerUpdateIpc(window: BrowserWindow, isPackaged: boolean): void {
+  if (registeredWindows.has(window)) return;
+  registeredWindows.add(window);
   const updater = isPackaged ? loadAutoUpdater() : undefined;
   const publish = (event: UpdateEvent): void => {
     if (!window.isDestroyed()) {

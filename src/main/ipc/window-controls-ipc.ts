@@ -3,8 +3,11 @@ import type { ApiResult, WindowState } from "../../shared/ipc-contracts";
 import { IPC_CHANNELS } from "../../shared/ipc-contracts";
 
 const ok = <T>(value: T): ApiResult<T> => ({ ok: true, value });
+const registeredWindows = new WeakSet<BrowserWindow>();
 
 export function registerWindowControlsIpc(window: BrowserWindow): void {
+  if (registeredWindows.has(window)) return;
+  registeredWindows.add(window);
   const currentState = (): WindowState => ({ isMaximized: window.isMaximized() });
   const publishState = (): void => {
     if (!window.isDestroyed()) {

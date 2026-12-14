@@ -11,6 +11,7 @@ import { createPreviewService } from "../../src/core/previews/preview-service";
 import { createPreviewStateStore } from "../../src/core/previews/preview-state";
 import { createRecycleService } from "../../src/core/recycle/recycle-service";
 import { parseGameRoot, resolveAppPaths } from "../../src/main/app-paths";
+import { err, ok } from "../../src/shared/result";
 
 const temporaryDirectories: string[] = [];
 
@@ -52,7 +53,7 @@ describe("library lifecycle service", () => {
     const ids = ["a2021aa5-e024-4106-a0a3-f0874d4c9ec9", "bbfa906c-b853-4424-b053-11b21e364f4b"];
     const lifecycle = createLibraryLifecycleService({
       libraryRoot: paths.libraryRoot,
-      install,
+      install: () => ok(install),
       recycle: createRecycleService({
         ...paths,
         createId: () => ids.shift() ?? crypto.randomUUID(),
@@ -99,7 +100,7 @@ describe("library lifecycle service", () => {
     const beforeState = await readFile(installationState);
     const lifecycle = createLibraryLifecycleService({
       libraryRoot: paths.libraryRoot,
-      install,
+      install: () => ok(install),
       recycle: createRecycleService({
         ...paths,
         createId: (() => {
@@ -154,7 +155,7 @@ describe("library lifecycle service", () => {
     ]);
     const lifecycle = createLibraryLifecycleService({
       libraryRoot: paths.libraryRoot,
-      install,
+      install: () => ok(install),
       recycle: createRecycleService(paths),
     });
 
@@ -203,7 +204,7 @@ describe("library lifecycle service", () => {
     const lifecycle = createLibraryLifecycleService({
       groups,
       libraryRoot: paths.libraryRoot,
-      install,
+      install: () => ok(install),
       recycle: createRecycleService({ ...paths, groups }),
     });
 
@@ -252,7 +253,7 @@ describe("library lifecycle service", () => {
     const lifecycle = createLibraryLifecycleService({
       groups,
       libraryRoot: paths.libraryRoot,
-      install,
+      install: () => ok(install),
       recycle: createRecycleService({ ...paths, groups }),
     });
     const statePath = join(paths.dataRoot, "installation-state.json");
@@ -290,7 +291,7 @@ describe("library lifecycle service", () => {
     const install = createInstallService({ ...paths, gameRoot });
     const lifecycle = createLibraryLifecycleService({
       libraryRoot: paths.libraryRoot,
-      install,
+      install: () => ok(install),
       recycle: createRecycleService(paths),
       executeTransaction: async (steps) =>
         executeFileTransaction([
@@ -332,7 +333,7 @@ describe("library lifecycle service", () => {
     const recycle = createRecycleService({ ...paths });
     const lifecycle = createLibraryLifecycleService({
       libraryRoot: paths.libraryRoot,
-      install,
+      install: () => ok(install),
       recycle,
     });
     await install.enable({ kind: "patch", relativePath: "分类A\\coat.npk" });
@@ -367,7 +368,7 @@ describe("library lifecycle service", () => {
     const recycle = createRecycleService({ ...paths });
     const lifecycle = createLibraryLifecycleService({
       libraryRoot: paths.libraryRoot,
-      install,
+      install: () => ok(install),
       recycle,
     });
     await install.enable({ kind: "patch", relativePath: "分类A\\coat.npk" });
@@ -414,7 +415,7 @@ describe("library lifecycle service", () => {
     const lifecycle = createLibraryLifecycleService({
       groups,
       libraryRoot: paths.libraryRoot,
-      install,
+      install: () => ok(install),
       recycle,
     });
 
@@ -479,7 +480,7 @@ describe("library lifecycle service", () => {
     const lifecycle = createLibraryLifecycleService({
       groups,
       libraryRoot: paths.libraryRoot,
-      install,
+      install: () => ok(install),
       previews,
       recycle,
       executeTransaction: async (steps) =>
@@ -514,5 +515,70 @@ describe("library lifecycle service", () => {
       ok: true,
       value: [{ kind: "group", groupId }],
     });
+  });
+
+  it("moves a patch when the game directory is not configured", async () => {
+    const { paths } = await createLifecycleFixture();
+    await writeFile(join(paths.libraryRoot, "分类A", "coat.npk"), "coat");
+    const lifecycle = createLibraryLifecycleService({
+      libraryRoot: paths.libraryRoot,
+      install: () => err({ code: "GAME_DIRECTORY_REQUIRED" }),
+      recycle: createRecycleService(paths),
+    });
+
+    const result = await lifecycle.move({
+      kind: "patch",
+      sourceRelativePath: "分类A\\coat.npk",
+      targetDirectoryRelativePath: "分类B",
+    });
+
+    expect(result).toEqual({
+      ok: true,
+      value: { relativePath: "分类B\\coat.npk" },
+    });
+    await expect(readFile(join(paths.libraryRoot, "分类B", "coat.npk"), "utf8")).resolves.toBe(
+      "coat",
+    );
+  });
+
+  it("recycles a patch when the game directory is not configured", async () => {
+    const { paths } = await createLifecycleFixture();
+    await writeFile(join(paths.libraryRoot, "分类A", "coat.npk"), "coat");
+    const lifecycle = createLibraryLifecycleService({
+      libraryRoot: paths.libraryRoot,
+      install: () => err({ code: "GAME_DIRECTORY_REQUIRED" }),
+      recycle: createRecycleService(paths),
+    });
+
+    await expect(
+      lifecycle.recycleMany([{ kind: "patch", relativePath: "分类A\\coat.npk" }]),
+    ).resolves.toMatchObject({ ok: true });
+    await expect(access(join(paths.libraryRoot, "分类A", "coat.npk"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    expect(
+      JSON.parse(await readFile(join(paths.dataRoot, "recycle-bin.json"), "utf8")).items,
+    ).toHaveLength(1);
+  });
+
+  it("surfaces a non-game-directory install error", async () => {
+    const { paths } = await createLifecycleFixture();
+    await writeFile(join(paths.libraryRoot, "分类A", "coat.npk"), "coat");
+    const lifecycle = createLibraryLifecycleService({
+      libraryRoot: paths.libraryRoot,
+      install: () => err({ code: "STATE_CORRUPTED" }),
+      recycle: createRecycleService(paths),
+    });
+
+    await expect(
+      lifecycle.move({
+        kind: "patch",
+        sourceRelativePath: "分类A\\coat.npk",
+        targetDirectoryRelativePath: "分类B",
+      }),
+    ).resolves.toEqual({ ok: false, error: { code: "STATE_CORRUPTED" } });
+    await expect(readFile(join(paths.libraryRoot, "分类A", "coat.npk"), "utf8")).resolves.toBe(
+      "coat",
+    );
   });
 });

@@ -23,3 +23,10 @@ export function withGameDirectory(
 ): AppSettings {
   return { ...settings, gameDirectory };
 }
+
+export function withPatchLibraryDirectory(
+  settings: AppSettings,
+  patchLibraryDirectory: string | null,
+): AppSettings {
+  return { ...settings, patchLibraryDirectory };
+}

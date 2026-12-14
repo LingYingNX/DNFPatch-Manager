@@ -1,11 +1,9 @@
 import { dirname, join } from "node:path";
 import { app, BrowserWindow, Menu, screen } from "electron";
-import { resolveRuntimeAppPaths } from "./app-paths";
-import { registerIpc } from "./ipc/register-ipc";
-import {
-  registerLibraryPreviewProtocol,
-  registerManagedAssetProtocol,
-} from "./managed-asset-protocol";
+import { createAppSettingsStore, readAppSettings } from "../core/appearance/appearance-settings";
+import { applyLibraryDirectory, resolveRuntimeAppPaths } from "./app-paths";
+import { createDesktopSession } from "./desktop-session";
+import { registerManagedAssetProtocol } from "./managed-asset-protocol";
 import { recoverWindowPosition } from "./window-placement";
 
 function createWindow(): BrowserWindow {
@@ -63,21 +61,32 @@ if (!hasSingleInstanceLock) {
 
   void app.whenReady().then(async () => {
     Menu.setApplicationMenu(null);
-    const paths = resolveRuntimeAppPaths({
+    const basePaths = resolveRuntimeAppPaths({
       isPackaged: app.isPackaged,
       packagedExecutableDirectory: app.isPackaged ? dirname(process.execPath) : undefined,
       portableExecutableDirectory: process.env["PORTABLE_EXECUTABLE_DIR"],
       projectRoot: process.cwd(),
     });
+    const settings = await readAppSettings(
+      createAppSettingsStore(join(basePaths.dataRoot, "settings.json")),
+    );
+    const paths = applyLibraryDirectory(
+      basePaths,
+      settings.ok ? settings.value.patchLibraryDirectory : null,
+    );
     const electronDataRoot = join(paths.dataRoot, "electron");
     app.setPath("userData", electronDataRoot);
     app.setPath("sessionData", join(electronDataRoot, "session"));
     registerManagedAssetProtocol(paths);
-    registerLibraryPreviewProtocol(paths);
 
     const openWindow = async (): Promise<void> => {
       const nextWindow = createWindow();
-      await registerIpc(nextWindow, paths, app.isPackaged);
+      await createDesktopSession({
+        basePaths,
+        initialPaths: paths,
+        isPackaged: app.isPackaged,
+        window: nextWindow,
+      });
       loadRenderer(nextWindow);
     };
 
