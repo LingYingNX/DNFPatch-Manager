@@ -58,6 +58,7 @@ pnpm build
 - IPC 请求必须先过 schema 校验，再触达文件系统。
 - 破坏性文件操作必须在解析后的绝对路径内，且遵守事务/回收站约束。
 - 对外部可见的文件写入（导入、安装、迁移、预览产物）必须走 `core/filesystem/copy-file-atomic.ts` 的 `copyFileAtomic`：先写同目录 staging 再 `rename`，避免崩溃时把截断文件暴露成正式补丁或游戏文件。
+- 路径身份判断不要用 `realpath` 结果与原始文本直接比较：Windows 8.3 短路径（`RUNNER~1`）和 junction 父目录都会让 `realpath` 返回不同文本，正常目录会被误判成被替换。判断目录是否被替换用 `lstat(...).isSymbolicLink()`；确需规范化时两边都规范化（见 ERR-20261215-001）。
 - 不在渲染进程暴露文件系统路径或凭据。
 
 ## PR/commit checklist
