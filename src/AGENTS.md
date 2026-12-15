@@ -12,6 +12,7 @@ Electron 主进程、预加载桥、渲染进程 React UI 与共享类型。补�
 |------|------|
 | `src/main/` | Electron 窗口、生命周期、`ipc/` 处理器、资源协议 |
 | `src/main/desktop-runtime.ts` | 当前补丁库的 module graph（扫描、分组、安装、预览、设置 binding） |
+| `src/main/library/library-read-model.ts` | 分类/组详情的读取编排：状态读取、live member、安装/预览装饰与 BK2 预览调度 |
 | `src/main/desktop-session.ts` | 当前库的启动、切换、handler 重注册与 runtime dispose |
 | `src/main/ipc/directory-settings-ipc.ts` | `AppSettingsBinding` 与游戏目录/补丁资源库目录的 validate、in-use guard、persist |
 | `src/main/library-schemes.ts` | 自定义 scheme（`dnf-asset:` / `dnf-library:`）与特权声明，须与 `renderer/index.html` 的 CSP 同源 |

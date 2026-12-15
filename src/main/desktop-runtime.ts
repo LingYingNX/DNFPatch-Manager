@@ -29,6 +29,7 @@ import {
   registerDirectorySettingsIpc,
 } from "./ipc/directory-settings-ipc";
 import { inspectRecoveryState } from "./ipc/recovery-mode";
+import { createLibraryReadModel, type LibraryReadModel } from "./library/library-read-model";
 import { createScanCache, type ScanCache } from "./library/scan-cache";
 import {
   createVideoPreviewScheduler,
@@ -47,6 +48,7 @@ export type DesktopRuntime = {
   readonly recycle: ReturnType<typeof createRecycleService>;
   readonly categoryOrder: ReturnType<typeof createCategoryOrderService>;
   readonly categoryStyle: ReturnType<typeof createCategoryStyleService>;
+  readonly libraryReadModel: LibraryReadModel;
   readonly scanCache: ScanCache;
   readonly videoPreviewScheduler: VideoPreviewScheduler;
   readonly mutationMutex: ReturnType<typeof createAsyncMutex>;
@@ -137,6 +139,17 @@ export async function createDesktopRuntime({
       }
     },
   });
+  const libraryReadModel = createLibraryReadModel({
+    categoryOrder,
+    groups,
+    installationStore,
+    libraryRoot: paths.libraryRoot,
+    previewAssets,
+    previews,
+    readOnly: recoveryState.readOnly,
+    scanCache,
+    videoPreviewScheduler,
+  });
   const mutationMutex = createAsyncMutex();
   const binding = await registerDirectorySettingsIpc({
     defaultLibraryRoot,
@@ -190,6 +203,7 @@ export async function createDesktopRuntime({
     recycle,
     categoryOrder,
     categoryStyle,
+    libraryReadModel,
     scanCache,
     videoPreviewScheduler,
     mutationMutex,
