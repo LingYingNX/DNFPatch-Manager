@@ -112,6 +112,31 @@ describe("installation target boundary", () => {
     });
   });
 
+  it("accepts a game root whose parent is a junction", async () => {
+    // Given: the game root itself is a normal directory, but its parent is a junction.
+    // realpath expands the parent, so a text comparison would wrongly report a replaced root.
+    const { paths } = await createFixture();
+    const realParent = join(paths.dataRoot, "..", "real-parent");
+    const linkedParent = join(paths.dataRoot, "..", "linked-parent");
+    await mkdir(join(realParent, "game"), { recursive: true });
+    await symlink(realParent, linkedParent, "junction");
+    await writeFile(join(paths.libraryRoot, "linked.npk"), "patch");
+    const linkedGameRoot = parseGameRoot(join(linkedParent, "game"));
+    await mkdir(join(linkedGameRoot, "ImagePacks2"), { recursive: true });
+
+    // When: the patch is enabled into the game root reached through the junctioned parent.
+    const result = await createInstallService({ ...paths, gameRoot: linkedGameRoot }).enable({
+      kind: "patch",
+      relativePath: "linked.npk",
+    });
+
+    // Then: the identity check only rejects a replaced game root, not an expanded parent.
+    expect(result).toEqual({ ok: true, value: { installedCount: 1 } });
+    await expect(
+      access(join(realParent, "game", "ImagePacks2", "linked.npk")),
+    ).resolves.toBeUndefined();
+  });
+
   it("does not remove an external file when the game root is replaced before disable", async () => {
     const { paths, gameRoot } = await createFixture();
     await writeFile(join(paths.libraryRoot, "disable.npk"), "patch");

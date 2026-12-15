@@ -39,9 +39,8 @@ async function createFixture({
     mkdir(paths.libraryRoot, { recursive: true }),
     mkdir(paths.dataRoot, { recursive: true }),
   ]);
+  await mkdir(join(paths.libraryRoot, "分类A", "folder.bk2"), { recursive: true });
   await Promise.all([
-    mkdir(join(paths.libraryRoot, "分类A"), { recursive: true }),
-    mkdir(join(paths.libraryRoot, "分类A", "folder.bk2"), { recursive: true }),
     writeFile(join(paths.libraryRoot, "分类A", "a.npk"), "a"),
     writeFile(join(paths.libraryRoot, "分类A", "b.npk"), "b"),
     writeFile(join(paths.libraryRoot, "分类A", "c.bk2"), "c"),

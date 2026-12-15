@@ -1,4 +1,4 @@
-import { realpath } from "node:fs/promises";
+import { lstat } from "node:fs/promises";
 import { win32 } from "node:path";
 import type { GameRoot } from "../../main/app-paths";
 import { isPathWithin } from "../../shared/path-key";
@@ -25,7 +25,9 @@ export async function assertInstallTargetBoundary(
   if (!isPathWithin(targetPath, gameRoot)) {
     throw new Error("Installation target is outside the game directory");
   }
-  if (normalizedPathKey(await realpath(gameRoot)) !== normalizedPathKey(gameRoot)) {
+  // 8.3 短路径（如 RUNNER~1）经 realpath 会展开成长路径，文本比较会把正常目录误判成被替换。
+  // 直接检查 junction/symlink 才能只拦截真正的目录替换。
+  if ((await lstat(gameRoot)).isSymbolicLink()) {
     throw new Error("Game directory identity changed");
   }
 }

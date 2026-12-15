@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BrowserWindow } from "electron";
@@ -103,15 +103,16 @@ describe("directory settings IPC", () => {
 
     const setDirectory = electronMocks.handlers.get(IPC_CHANNELS.setPatchLibraryDirectory);
     if (setDirectory === undefined) throw new Error("set handler was not registered");
+    const expectedLibrary = await realpath(nextLibrary);
     await expect(setDirectory(undefined, { patchLibraryDirectory: nextLibrary })).resolves.toEqual({
       ok: true,
-      value: { patchLibraryDirectory: nextLibrary },
+      value: { patchLibraryDirectory: expectedLibrary },
     });
     const settings = JSON.parse(await readFile(join(paths.dataRoot, "settings.json"), "utf8")) as {
       appearance: { opacity: number };
       patchLibraryDirectory: string;
     };
-    expect(settings.patchLibraryDirectory).toBe(nextLibrary);
+    expect(settings.patchLibraryDirectory).toBe(expectedLibrary);
     expect(settings.appearance.opacity).toBe(72);
   });
 
@@ -163,13 +164,14 @@ describe("directory settings IPC", () => {
 
     const setDirectory = electronMocks.handlers.get(IPC_CHANNELS.setGameDirectory);
     if (setDirectory === undefined) throw new Error("set handler was not registered");
+    const expectedGameRoot = await realpath(gameRoot);
     await expect(setDirectory(undefined, { gameDirectory: gameRoot })).resolves.toEqual({
       ok: true,
-      value: { gameDirectory: gameRoot },
+      value: { gameDirectory: expectedGameRoot },
     });
     expect(JSON.parse(await readFile(join(paths.dataRoot, "settings.json"), "utf8"))).toMatchObject(
       {
-        gameDirectory: gameRoot,
+        gameDirectory: expectedGameRoot,
       },
     );
   });
