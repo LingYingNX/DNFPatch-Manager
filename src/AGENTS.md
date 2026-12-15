@@ -1,4 +1,4 @@
-<!-- Managed by agent: keep sections and order; edit content, not structure. Last updated: 2026-12-13 -->
+<!-- Managed by agent: keep sections and order; edit content, not structure. Last updated: 2026-12-15 -->
 
 # AGENTS.md — src
 
@@ -95,7 +95,7 @@ pnpm build
 - **`--start N --count M` 组合不可靠**：不同 N 会产出 byte 相同的结果；封面抽帧一律走 `radvideo64.exe` 的单帧 JPG，不用它抽帧。JPG 导出器对 `/Z2000` 这类开关会静默放弃产物（ERR-20261010-001）。
 - **视频能否播放取决于 CSP**：`<video>` 走 `media-src`，`src/renderer/index.html` 的 CSP 未列出 `dnf-library:` 时元素渲染出来但永远拿不到帧（表现为悬停一个黑框，ERR-20261009-004）。改动 scheme 或 CSP 需同步 `tests/unit/media-scheme-contracts.test.ts`。
 - **同名 MP4 预览随补丁一起走**：回收、清空、单条删除、重命名、移动时都要连带处理同名 MP4，否则会留下孤儿预览。
-- **转换器不入库但随包分发**（`tools/bink2nvenc/` 在 `.gitignore`，二进制不提交）：打包经 `package.json` 的 `build.extraResources` 进 `<安装目录>\resources\tools\bink2nvenc`，`register-ipc.ts` 把 `process.resourcesPath` 与库根父目录一起作为搜索根传入，`resolveVideoPreviewTools`（`video-preview-generator.ts`）按 环境变量 → 应用目录 → PATH 顺序探测；探测不到就静默跳过，不影响导入。编码器选择不要硬编码：启动时用捆绑 ffmpeg `-encoders` 实测选 H.264 档（libx264 优先、h264_nvenc 兜底），测试走纯函数 `parseEncoderProfile`。
+- **转换器不入库但随包分发**（`tools/bink2nvenc/` 在 `.gitignore`，二进制不提交）：打包经 `package.json` 的 `build.extraResources` 进 `<安装目录>\resources\tools\bink2nvenc`，`desktop-runtime.ts` 把 `process.resourcesPath` 与库根父目录一起作为搜索根传入，`resolveVideoPreviewTools`（`video-preview-generator.ts`）按 环境变量 → 应用目录 → PATH 顺序探测；探测不到就静默跳过，不影响导入。编码器选择不要硬编码：启动时用捆绑 ffmpeg `-encoders` 实测选 H.264 档（libx264 优先、h264_nvenc 兜底），测试走纯函数 `parseEncoderProfile`。
 - **转换器探测不得扫描桌面/下载目录**：这些目录用户可写，自动执行同名 exe 等于提供代码执行入口；只允许环境变量、应用目录和 PATH。
 - **BK2 头字段按规范读**：帧数 `u32@8`，帧率分母在 `u32@32`，最终 fps 是 `u32@28 / u32@32`；不要按 u8 或单个 u32 解读。
 
@@ -125,7 +125,7 @@ pnpm build
 约束：
 
 - **`pathKey` 与 `normalizedPathKey` 不可互换**：前者是纯字符串键（保留 `a//b`、`./a`、`a/../b` 原样），后者走 `win32.normalize` 会折叠。混用会静默改变去重与匹配行为；已有单测锁定该差异（`tests/unit/relative-path.test.ts`）。
-- 允许保留的例外：`group-marker.ts` 与 `group-service.ts` 的 ENOENT 判断用更窄的 `error instanceof Error` 形式，比 `isNotFoundError` 限制更严，合并会放宽输入范围，故有意保留。同理 `AppearanceDialog` 的 `hexToHsv`/`hsvToHex` 与 `CategorySidebar` 的 `hexToHue`/`hueToHex` 存在 ±1 度取整差异，**不得合并**。
+- 允许保留的例外：`src/core/library/group-marker.ts` 与 `src/core/groups/group-service.ts` 的 ENOENT 判断用更窄的 `error instanceof Error` 形式，比 `isNotFoundError` 限制更严，合并会放宽输入范围，故有意保留。同理 `AppearanceDialog` 的 `hexToHsv`/`hsvToHex` 与 `CategorySidebar` 的 `hexToHue`/`hueToHex` 存在 ±1 度取整差异，**不得合并**。
 - 新增共享辅助前先在本文件与 `src/shared/`、`src/core/paths/` 搜索；确认不存在才新增，并在本表登记。
 - **检查脚本按函数名匹配，改名副本是已知盲区**：`scripts/check-path-helpers.mjs` 只拦截"同名 function 重复声明"与固定的内联表达式。把 `pathExists` 抄成 `exists`、把 `isWorkspaceItemsDrag` 抄成 `isLibraryItemsDrag` 都能通过 CI。因此重构时不要只依赖 `pnpm verify:no-dup-helpers` 的绿灯，要按本表逐个语义核对。
 - 修改上表任一函数时，同步跑 `pnpm vitest run tests/unit/path-key.test.ts tests/unit/relative-path.test.ts tests/unit/relative-path-guard.test.ts`。

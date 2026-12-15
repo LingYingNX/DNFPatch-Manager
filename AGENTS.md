@@ -1,5 +1,5 @@
 <!-- FOR AI AGENTS - Human readability is a side effect, not a goal -->
-<!-- Managed by agent: keep sections and order; edit content, not structure -->
+<!-- Managed by agent: keep sections and order; edit content, not structure. Last updated: 2026-12-15 -->
 
 # AGENTS.md
 
@@ -20,7 +20,7 @@ DNF 补丁管理器（`dnf-patch-manager-rewrite`）是一个 Windows 桌面 Ele
 | 打包 | electron-builder，产物 `dist/`（NSIS 安装包 x64；portable 可选） |
 | 测试 | vitest + @testing-library + playwright |
 | 代码检查 | biome + tsc |
-| CI | GitHub Actions（推送 `v*` 标签时发布） |
+| CI | GitHub Actions（master push/PR 跑质量门，推送 `v*` 标签时发布） |
 
 ## Commands
 
@@ -81,7 +81,7 @@ pnpm doctor                      # react-doctor 诊断
 
 - Shell 是 **Windows PowerShell**。`2>/dev/null`、`head`、`grep`、`sed`、`ls -la` 不适用；改用 `2>$null` / `-ErrorAction SilentlyContinue`、`Select-Object -First N`、`Select-String`、`Get-ChildItem`。
 - 路径含中文和空格，始终使用 `-LiteralPath`；控制台/文件 I/O 保持 UTF-8。
-- Approval 为 `never`，sandbox 为 `danger-full-access`；以自身判断为唯一护栏。
+- approval 与 sandbox 以当前会话为准，不能据此推断推送、发布或删除权限；判断前先看会话给出的权限。
 
 ### 硬性规则
 
@@ -92,6 +92,7 @@ pnpm doctor                      # react-doctor 诊断
 - 不弱化、跳过或删除测试来让它通过。
 - 未实际运行通过并展示输出前，不得声称检查通过。
 - 未证实项与剩余风险要如实披露；隐瞒即失职。
+- 构建、打包安装包与发布都必须先获得用户当次明确允许；没有允许只做源码、测试与静态检查。
 
 ### Git 与发布
 
@@ -105,10 +106,10 @@ pnpm doctor                      # react-doctor 诊断
 - 发布（含草稿转正式）后必须确认 GitHub `releases/latest` 接口指向新标签——`electron-updater` 稳定通道只查这个接口，Latest 指针留在旧版本时客户端检测不到更新且无报错。用 API `PATCH /releases/<id>` 发布时必须显式传 `-F make_latest=true`（缺省不自动迁移；与 `draft=false` 合并在同一次 PATCH 里时可能不生效，指针未迁移就单独再发一次 `-F make_latest=true`）；electron-builder 上传 `.exe` 与 `.blockmap` 可能并发创建两个草稿，需删除残缺草稿再发布。`release.yml` 的「Verify latest release pointer」步骤已机器校验此项，手动发布时用 `gh api repos/<owner>/<repo>/releases/latest --jq .tag_name` 核对。
 - 自动更新只能用已安装的 NSIS 版本验证；源码目录的 `启动DNF补丁管理器.bat` 属于开发模式，不代表真实更新链路可用。更新日志默认来自 `src/shared/contracts.ts`，检测到新版本后才替换为 GitHub Release 说明。`pnpm dist:installer` 用于验证 NSIS 安装器（包括可选安装路径）；`pnpm verify:portable` 与 `pnpm verify:packaged` 当前只覆盖 portable 产物，不能据此声称 NSIS 安装路径已验证。`scripts/verify-portable.mjs` 的 excludedRoots 需随顶层目录增删同步维护，不留指向已不存在目录的条目（2026-10-14 清理时移除了残留的 `.superpowers`）；Windows 下必须直接 spawn `npm_execpath` 指向的 `pnpm.exe`，不能再把该路径拼进 node 参数，否则 Node 会把 `.exe` 当模块加载并报 `ERR_UNKNOWN_FILE_EXTENSION`。
 - 安装目录内的 `patch-categories`（补丁库）与 `data`（配置）是用户数据，NSIS 更新与卸载必须保留。由 `build/installer-custom.nsh` 实现：`customInit` 在应用内更新时清除注册表 `UninstallString`，使更新跳过卸载步骤、直接覆盖安装（≤1.2.4 的旧卸载器无白名单、会整目录清空，绝不能让它运行，因此无需任何抢搬）；`customRemoveFiles` 在手动卸载时按白名单只删应用文件，经 `package.json` 的 `build.nsis.include` 挂载。改动打包配置或该脚本后，必须运行 `pnpm verify:nsis` 模拟安装→更新→卸载全链路验证用户数据保留。
-- BK2 转换工具随包分发：`package.json` 的 `build.extraResources` 把 `tools/bink2nvenc/`（`bink2nvenc.exe`、`ffmpeg.exe`、`radvideo64.exe` 及其 DLL，瘦身 filter 排除 `ffprobe.exe`/`BK2ConverterGUI.exe`/`convert_one.sh`/`README.md`——源码零引用）打进 `<安装目录>\resources\tools\bink2nvenc`；`src/main/ipc/register-ipc.ts` 把 `process.resourcesPath` 与库根父目录一起作为 `videoToolRoots`/`searchRoots` 传给导入 IPC 与扫描调度器，导入与扫描两条链路共用同一组搜索根。`tools/bink2nvenc/` 本身已 `.gitignore`，不得提交二进制；改动探测逻辑时同步 `tests/integration/video-preview-generator.test.ts`。捆绑 ffmpeg 是 bink2 补丁版（无 libx264，仅 MF/NVENC 编码器）：`video-preview-generator.ts` 启动时用 `-encoders` 实测选 H.264 编码器档（libx264 优先、h264_nvenc 兜底），不要硬编码编码器名；`build.compression` 保持 `normal`（打包产物闪退真因是宿主注入的 `ELECTRON_RUN_AS_NODE`，见 `.learnings/ERRORS.md` ERR-20261014-002）。
+- BK2 转换工具随包分发：`package.json` 的 `build.extraResources` 把 `tools/bink2nvenc/`（`bink2nvenc.exe`、`ffmpeg.exe`、`radvideo64.exe` 及其 DLL，瘦身 filter 排除 `ffprobe.exe`/`BK2ConverterGUI.exe`/`convert_one.sh`/`README.md`——源码零引用）打进 `<安装目录>\resources\tools\bink2nvenc`；`src/main/desktop-runtime.ts` 把 `process.resourcesPath` 与库根父目录一起作为 `videoToolRoots`/`searchRoots` 传给导入 IPC 与扫描调度器，导入与扫描两条链路共用同一组搜索根。`tools/bink2nvenc/` 本身已 `.gitignore`，不得提交二进制；改动探测逻辑时同步 `tests/integration/video-preview-generator.test.ts`。捆绑 ffmpeg 是 bink2 补丁版（无 libx264，仅 MF/NVENC 编码器）：`video-preview-generator.ts` 启动时用 `-encoders` 实测选 H.264 编码器档（libx264 优先、h264_nvenc 兜底），不要硬编码编码器名；`build.compression` 保持 `normal`（打包产物闪退真因是宿主注入的 `ELECTRON_RUN_AS_NODE`，见 `.learnings/ERRORS.md` ERR-20261014-002）。
 - 官网（GitHub Pages `https://lingyingnx.github.io/DNFguanliqi/`）以 `gh-pages` 孤儿分支为唯一事实源，`index.html` 与 `assets/` 放**分支根目录**（Pages 源路径为 `/`，放子目录会让根 URL 404，见 `.learnings/ERRORS.md` ERR-20260921-001）。更新流程：改本地 `website/` 工作副本 → `git switch gh-pages` → 同步文件到分支根 → commit + push → Pages 自动重建（约 1–2 分钟）。`website/` 已列入 `.gitignore`，**不得进入 master**：它是本地工作副本而非部署源，`gh-pages` 是孤儿分支（与 master 无共同祖先），合并进 master 会删掉整棵源码树。发新版时同步改页面里的版本号文案与 GitHub 下载链接文件名（`/releases/latest/download/<artifactName>` 写死文件名，产物改名即断链）。
 
-**CI 会拦截的提交**（本地跑 `bash scripts/verify-harness.sh --level=3` 可复现）：触及 `package.json`、`.github/workflows/*` 或 `scripts/*` 时必须同时更新根 `AGENTS.md`——作用域按目录前缀匹配，改 `scripts/` 时更新 `src/AGENTS.md` 不算数；`.github/pull_request_template.md` 必须存在。两者都会让 harness 以退出码 2 失败（drift 检查是 warning，但 warning 同样退出码 2）。pre-commit 以 `--level=3 --staged` 跑同一套检查，drift 在提交前即被拦下；`--staged` 查暂存区而非上一个提交，因为 pre-commit 阶段 `HEAD~1..HEAD` 仍指向旧提交、查它拦不住本次改动。Latest 指针校验（`release.yml`）先等 Release 出现（草稿则 warning 放行）再比对指针；查询失败不得吞成空串，否则会同时绕过草稿检测与标签比对，把"还没发布完"误报成"指针没迁移"。
+**CI 会拦截的提交**（本地跑 `bash scripts/verify-harness.sh --level=3` 可复现）：触及 `package.json`、`.github/workflows/*` 或 `scripts/*` 时必须同时更新根 `AGENTS.md` 或对应作用域文件——drift 按目录前缀匹配，改 `scripts/` 没有专属 scoped 文件，只能改根；`.github/pull_request_template.md` 必须存在。两者都会让 harness 以退出码 2 失败（drift 检查是 warning，但 warning 同样退出码 2）。pre-commit 以 `--level=3 --staged` 跑同一套检查，查暂存区而非上一个提交；`HEAD~1..HEAD` 在提交前仍指向旧提交，拦不住本次改动。Latest 指针校验（`release.yml`）先等 Release 出现（草稿则 warning 放行）再比对指针；查询失败不得吞成空串，否则会同时绕过草稿检测与标签比对，把"还没发布完"误报成"指针没迁移"。
 
 `scripts/verify-harness.sh` 以 `set -e` 运行：任何可能非 0 退出的 `git` / `gh` 命令替换都要显式容错（`|| true`），否则失败会穿透 `set -e` 让整个脚本在那一行提前终止。**`exit 2` + 零输出代表脚本自己挂了，不是检查失败**——例如仓库没有 `origin` remote 时 `git remote get-url origin` 退出 128，`check_pr_template` 里的裸命令替换会让脚本在跑到 drift 检查之前就死掉（见 `.learnings/ERRORS.md` ERR-20260917-001）。看到「某项检查完全没输出」时先查脚本里的裸命令替换，别去改检查逻辑。
 
@@ -126,8 +127,7 @@ pnpm doctor                      # react-doctor 诊断
 - **建立或改变长期约定后，必须在同一次任务内完成三件事，不要等用户提醒**：① 把约定写进最近的 `AGENTS.md`；② 若可机器校验，加检查脚本并接入 pre-commit 与 CI；③ 新增/改动 CI 文件后同步更新对应 `AGENTS.md`（`.github/workflows/AGENTS.md`）。反例：2026-09 的全库精简消除了 52 处重复，但当时只清理了代码，未写规则也未加检查，用户不得不主动追问才补上。
 - 同一错误连续失败 3 次后停下上报：复现、已排除假设、阻塞点。
 - **任务收尾时必须自查经验落盘，不要等用户提醒**：排查确认了非显而易见根因的 bug、或用非常规手段绕过环境/工具坑的经历，收尾前写入 `.learnings/ERRORS.md`（格式 `[ERR-YYYYMMDD-XXX]`，含 Summary/Error/Solution/Prevention 与 Recurrence-Count 等字段）。hook 注入的 `<error-detected>` / `<self-improvement-reminder>` 只是提醒信号，落盘动作由本条约束。反例：2026-09-17 修复开关闪烁时只记了环境坑（ERR-20260917-002），主根因（ERR-20260917-003）被用户追问才补上。
-
-- Mem0（MCP）：凭经验作答前先 `search_memory`；只在 git/代码无法推导的耐用结论上用 `add_memory`；新发现推翻旧条目时改写或删除。
+- 记忆工具可用时先查再用；不可用时以 `docs/`、`.learnings/` 与当前代码为准，不凭印象补事实。
 
 ## 文档指针（Pointer）
 
