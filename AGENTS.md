@@ -121,7 +121,7 @@ pnpm doctor                      # react-doctor 诊断
 - 分类改名/移动统一经 `src/core/application/category-relocation-service.ts` 迁移目录与关联状态；组成员 live member 统一走 `src/core/groups/live-group-members.ts` 的 `listLiveGroupMembers`，安装源、分类扫描、组详情和开关装饰不得各自判断；补丁 hash 必须流式读取；扫描缓存由 `src/main/library/scan-cache.ts` 统一管理，键含排序与组状态，安装/预览装饰不缓存。
 - OpenSpec：根目录存在 `openspec/` 时，先运行 `openspec list --json` 和 `openspec list --specs --json`；有未完成 tasks 的 change 用 `openspec-apply-change` 继续，全部完成则提示归档。
 - 发明新模式前，先读树内不少于 2 个相似模块再对齐。
-- 复用已有辅助；仅当没有现成覆盖时才新增依赖。
+- 复用已有辅助；仅当没有现成覆盖时才新增依赖。`dependencies` 只放运行时 `require` 加载的包（`electron-updater`、`zod`）；只被 Vite 打进 renderer 的（`react`、`react-dom`、`lucide-react`）放 `devDependencies`，否则 electron-builder 会把整份源码塞进 `app.asar`。判断依据是 `out/main/main.js` 与 `out/preload/preload.cjs` 的实际 `require`；移动分组后必须重打包并启动产物验证。
 - **写路径/状态辅助前先查 `src/AGENTS.md` 的「禁止重复造路径/状态辅助」表**：路径比较、`.npk` 判断、`..` 穿越校验、ENOENT 捕获、状态读取回退都已有唯一共享实现，不得再写本地副本或内联等价表达式。该约束由 `scripts/check-path-helpers.mjs` 机器强制（pre-commit 与 CI 双端拦截，本地可跑 `pnpm verify:no-dup-helpers`）；钩子由 `prepare` 脚本在 `pnpm install` 时自动装上，新克隆后请确认 `git config core.hooksPath` 为 `.githooks`。
 - 新增行为补测试时，断言要能捕获回归：可用变异测试自检（改坏实现后确认断言变红），避免写出恒真的断言。
 - **建立或改变长期约定后，必须在同一次任务内完成三件事，不要等用户提醒**：① 把约定写进最近的 `AGENTS.md`；② 若可机器校验，加检查脚本并接入 pre-commit 与 CI；③ 新增/改动 CI 文件后同步更新对应 `AGENTS.md`（`.github/workflows/AGENTS.md`）。反例：2026-09 的全库精简消除了 52 处重复，但当时只清理了代码，未写规则也未加检查，用户不得不主动追问才补上。
