@@ -113,6 +113,14 @@
   --wallpaper-temperature-filter: sepia(0) hue-rotate(0deg);
   --appearance-saturation: 100%;
   --appearance-contrast: 100%;
+  --dynamic-wallpaper-opacity: 1;
+  --dynamic-wallpaper-blur: 0px;
+  --dynamic-wallpaper-scale: 1;
+  --dynamic-wallpaper-offset-x: 0%;
+  --dynamic-wallpaper-offset-y: 0%;
+  --dynamic-wallpaper-temperature-filter: sepia(0) hue-rotate(0deg);
+  --dynamic-wallpaper-saturation: 100%;
+  --dynamic-wallpaper-contrast: 100%;
   --selected-tint: #5b6bff;
   /* 全局选中/悬停线框语言：分类树、设置导航、外观对话框共用同一套，
      避免同一语义同时存在「填充 + 光晕」和「inset 线框」两种表达。 */

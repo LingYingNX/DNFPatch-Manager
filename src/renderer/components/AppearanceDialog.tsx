@@ -1,40 +1,54 @@
-import { Image as ImageIcon, Plus, RotateCcw, Sun, Trash2, Type } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Image as ImageIcon,
+  MonitorPlay,
+  Plus,
+  RotateCcw,
+  Sun,
+  Trash2,
+  Type,
+} from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { defaultAppearanceSettings, resetWallpaperControls } from "../../core/state/schemas";
-import type { AppearanceSettingsDto, WallpaperSlot } from "../../shared/appearance-contracts";
+import {
+  defaultAppearanceSettings,
+  resetDynamicWallpaperControls,
+  resetWallpaperControls,
+  type WallpaperControlSettings,
+} from "../../core/state/schemas";
+import type {
+  AppearanceSettingsDto,
+  DynamicWallpaperListDto,
+  DynamicWallpaperType,
+  WallpaperSlot,
+  WallpaperStateDto,
+} from "../../shared/appearance-contracts";
 import { Dialog } from "./Dialog";
 
 type Props = {
   readonly appearance: AppearanceSettingsDto;
   readonly busy: boolean;
+  readonly dynamicWallpapers: {
+    readonly list: DynamicWallpaperListDto | null;
+    readonly loading: boolean;
+  };
   readonly onActivateWallpaper: (slot: WallpaperSlot) => void;
   readonly onClose: () => void;
   readonly onDeleteWallpaper: (slot: WallpaperSlot) => void;
   readonly onImportWallpaper: (slot: WallpaperSlot) => void;
+  readonly onLoadDynamicWallpapers: () => void;
+  readonly onSetDynamicWallpaper: (id: string | null) => void;
   readonly onUpdate: (appearance: AppearanceSettingsDto) => void;
-  readonly wallpaper: {
-    readonly slots: readonly (string | null)[];
-    readonly activeSlot: WallpaperSlot | null;
-  };
+  readonly wallpaper: WallpaperStateDto;
 };
 
-type AppearanceTab = "theme" | "wallpaper" | "font";
-
-type NumericControlKey =
-  | "temperature"
-  | "saturation"
-  | "contrast"
-  | "scale"
-  | "opacity"
-  | "blur"
-  | "positionX"
-  | "positionY";
+type AppearanceTab = "theme" | "wallpaper" | "dynamic" | "font";
 
 type NumericControl = {
-  readonly key: NumericControlKey;
+  readonly key: keyof WallpaperControlSettings;
   readonly label: string;
-  readonly fromAppearance: (appearance: AppearanceSettingsDto) => number;
-  readonly toAppearance: (value: number) => number;
+  readonly fromControls: (controls: WallpaperControlSettings) => number;
+  readonly toControls: (value: number) => number;
 };
 
 const clamp = (value: number): number => Math.min(100, Math.max(0, value));
@@ -44,52 +58,111 @@ const NUMERIC_CONTROLS: readonly NumericControl[] = [
   {
     key: "temperature",
     label: "色温",
-    fromAppearance: (appearance) => round((appearance.temperature + 100) / 2),
-    toAppearance: (value) => value * 2 - 100,
+    fromControls: (controls) => round((controls.temperature + 100) / 2),
+    toControls: (value) => value * 2 - 100,
   },
   {
     key: "saturation",
     label: "饱和度",
-    fromAppearance: (appearance) => round(appearance.saturation / 2),
-    toAppearance: (value) => value * 2,
+    fromControls: (controls) => round(controls.saturation / 2),
+    toControls: (value) => value * 2,
   },
   {
     key: "contrast",
     label: "对比度",
-    fromAppearance: (appearance) => round(appearance.contrast / 2),
-    toAppearance: (value) => value * 2,
+    fromControls: (controls) => round(controls.contrast / 2),
+    toControls: (value) => value * 2,
   },
   {
     key: "scale",
     label: "缩放",
-    fromAppearance: (appearance) => round(appearance.scale - 50),
-    toAppearance: (value) => value + 50,
+    fromControls: (controls) => round(controls.scale - 50),
+    toControls: (value) => value + 50,
   },
   {
     key: "opacity",
     label: "透明度",
-    fromAppearance: (appearance) => appearance.opacity,
-    toAppearance: (value) => value,
+    fromControls: (controls) => controls.opacity,
+    toControls: (value) => value,
   },
   {
     key: "blur",
     label: "模糊度",
-    fromAppearance: (appearance) => round(appearance.blur / 0.4),
-    toAppearance: (value) => round(value * 0.4),
+    fromControls: (controls) => round(controls.blur / 0.4),
+    toControls: (value) => round(value * 0.4),
   },
   {
     key: "positionX",
     label: "左右移动",
-    fromAppearance: (appearance) => appearance.positionX,
-    toAppearance: (value) => value,
+    fromControls: (controls) => controls.positionX,
+    toControls: (value) => value,
   },
   {
     key: "positionY",
     label: "上下移动",
-    fromAppearance: (appearance) => appearance.positionY,
-    toAppearance: (value) => value,
+    fromControls: (controls) => controls.positionY,
+    toControls: (value) => value,
   },
 ];
+
+function WallpaperAdjustPanel({
+  controls,
+  onReset,
+  onUpdate,
+  titleId,
+}: {
+  readonly controls: WallpaperControlSettings;
+  readonly onReset: () => void;
+  readonly onUpdate: (controls: WallpaperControlSettings) => void;
+  readonly titleId: string;
+}): React.JSX.Element {
+  const updateNumericControl = (control: NumericControl, value: number): void => {
+    onUpdate({ ...controls, [control.key]: control.toControls(clamp(value)) });
+  };
+
+  const wheelNumericControl = (
+    event: React.WheelEvent<HTMLInputElement>,
+    control: NumericControl,
+  ): void => {
+    event.preventDefault();
+    const current = control.fromControls(controls);
+    const delta = event.deltaY < 0 ? 2 : -2;
+    updateNumericControl(control, current + delta);
+  };
+
+  return (
+    <section aria-labelledby={titleId} className="appearance-adjust-panel">
+      <header className="appearance-panel-header">
+        <h3 id={titleId}>壁纸微调参数</h3>
+        <button
+          className="appearance-reset-button"
+          onClick={onReset}
+          title="恢复默认"
+          type="button"
+        >
+          <RotateCcw size={11} />
+          恢复默认
+        </button>
+      </header>
+      <div className="appearance-controls-list">
+        {NUMERIC_CONTROLS.map((control) => (
+          <label className="appearance-control-row" key={control.key}>
+            <span>{control.label}</span>
+            <input
+              max={100}
+              min={0}
+              onChange={(event) => updateNumericControl(control, Number(event.currentTarget.value))}
+              onWheel={(event) => wheelNumericControl(event, control)}
+              type="range"
+              value={control.fromControls(controls)}
+            />
+            <output>{control.fromControls(controls)}</output>
+          </label>
+        ))}
+      </div>
+    </section>
+  );
+}
 
 const WALLPAPER_SLOTS: readonly WallpaperSlot[] = [0, 1, 2, 3, 4];
 
@@ -518,32 +591,147 @@ function WallpaperItem({
   );
 }
 
+const DYNAMIC_WALLPAPER_TYPE_LABELS: Readonly<Record<DynamicWallpaperType, string>> = {
+  video: "视频",
+  web: "网页",
+  scene: "场景",
+  other: "其他",
+};
+
+const DYNAMIC_WALLPAPERS_PER_PAGE = 20;
+
+function DynamicWallpaperPanel({
+  activeId,
+  busy,
+  controls,
+  dynamicWallpapers,
+  onResetControls,
+  onSelect,
+  onUpdateControls,
+}: {
+  readonly activeId: string | null;
+  readonly busy: boolean;
+  readonly controls: WallpaperControlSettings;
+  readonly dynamicWallpapers: {
+    readonly list: DynamicWallpaperListDto | null;
+    readonly loading: boolean;
+  };
+  readonly onResetControls: () => void;
+  readonly onSelect: (id: string | null) => void;
+  readonly onUpdateControls: (controls: WallpaperControlSettings) => void;
+}): React.JSX.Element {
+  const { list, loading } = dynamicWallpapers;
+  const [page, setPage] = useState(0);
+
+  const renderBody = (): React.JSX.Element => {
+    if (list === null) {
+      return (
+        <p className="appearance-dynamic-empty">
+          {loading ? "正在读取 Wallpaper Engine 壁纸…" : "正在准备读取 Wallpaper Engine 壁纸…"}
+        </p>
+      );
+    }
+    if (!list.installed) {
+      return <p className="appearance-dynamic-empty">未检测到 Wallpaper Engine 安装。</p>;
+    }
+    // 只能在 Wallpaper Engine 里播放的壁纸（场景类等）不在此处展示。
+    const items = list.items.filter((item) => item.embeddable);
+    if (items.length === 0) {
+      return <p className="appearance-dynamic-empty">未找到可在软件内播放的动态壁纸。</p>;
+    }
+    const pageCount = Math.max(1, Math.ceil(items.length / DYNAMIC_WALLPAPERS_PER_PAGE));
+    const currentPage = Math.min(page, pageCount - 1);
+    const pageItems = items.slice(
+      currentPage * DYNAMIC_WALLPAPERS_PER_PAGE,
+      (currentPage + 1) * DYNAMIC_WALLPAPERS_PER_PAGE,
+    );
+    return (
+      <div className="appearance-dynamic-layout">
+        <div className="appearance-dynamic-browser">
+          <div className="appearance-dynamic-grid">
+            {pageItems.map((item) => {
+              const active = activeId === item.id;
+              const typeLabel = DYNAMIC_WALLPAPER_TYPE_LABELS[item.type];
+              return (
+                <button
+                  aria-label={`${item.title}（${typeLabel}）`}
+                  aria-pressed={active}
+                  className="appearance-dynamic-card"
+                  data-active={active}
+                  disabled={busy}
+                  key={item.id}
+                  onClick={() => onSelect(active ? null : item.id)}
+                  title={active ? "点击取消动态壁纸" : "设为软件动态背景"}
+                  type="button"
+                >
+                  <span className="appearance-dynamic-thumb">
+                    {item.previewUrl === null ? (
+                      <span className="appearance-dynamic-no-preview">
+                        <ImageIcon size={18} />
+                      </span>
+                    ) : (
+                      <img alt="" src={item.previewUrl} />
+                    )}
+                    <span className="appearance-dynamic-type">{typeLabel}</span>
+                  </span>
+                  <span className="appearance-dynamic-title">{item.title}</span>
+                </button>
+              );
+            })}
+          </div>
+          <nav aria-label="动态壁纸翻页" className="appearance-dynamic-pager">
+            <button
+              aria-label="上一页"
+              className="appearance-dynamic-page-button"
+              disabled={currentPage === 0}
+              onClick={() => setPage(currentPage - 1)}
+              title="上一页"
+              type="button"
+            >
+              <ChevronLeft size={14} />
+            </button>
+            <span className="appearance-dynamic-page-info">
+              第 {currentPage + 1} / {pageCount} 页 · 共 {items.length} 个
+            </span>
+            <button
+              aria-label="下一页"
+              className="appearance-dynamic-page-button"
+              disabled={currentPage >= pageCount - 1}
+              onClick={() => setPage(currentPage + 1)}
+              title="下一页"
+              type="button"
+            >
+              <ChevronRight size={14} />
+            </button>
+          </nav>
+        </div>
+        <WallpaperAdjustPanel
+          controls={controls}
+          onReset={onResetControls}
+          onUpdate={onUpdateControls}
+          titleId="appearance-dynamic-wallpaper-title"
+        />
+      </div>
+    );
+  };
+
+  return (
+    <section aria-label="wallpaper" className="appearance-panel appearance-dynamic-panel">
+      {renderBody()}
+    </section>
+  );
+}
+
 export function AppearanceDialog(props: Props): React.JSX.Element {
   const [activeTab, setActiveTab] = useState<AppearanceTab>("wallpaper");
   const [activeFontColorKey, setActiveFontColorKey] =
     useState<FontColorControl["key"]>("navigationFontColor");
+  const { onLoadDynamicWallpapers } = props;
 
-  const restoreDefaultWallpaperControls = (): void => {
-    props.onUpdate(resetWallpaperControls(props.appearance));
-  };
-
-  const updateNumericControl = (control: NumericControl, value: number): void => {
-    const normalized = clamp(value);
-    props.onUpdate({
-      ...props.appearance,
-      [control.key]: control.toAppearance(normalized),
-    });
-  };
-
-  const wheelNumericControl = (
-    event: React.WheelEvent<HTMLInputElement>,
-    control: NumericControl,
-  ): void => {
-    event.preventDefault();
-    const current = control.fromAppearance(props.appearance);
-    const delta = event.deltaY < 0 ? 2 : -2;
-    updateNumericControl(control, current + delta);
-  };
+  useEffect(() => {
+    // 每次切换到 wallpaper 页签都重新读取本机 Wallpaper Engine 列表（界面不再放刷新按钮）。
+    if (activeTab === "dynamic") onLoadDynamicWallpapers();
+  }, [activeTab, onLoadDynamicWallpapers]);
 
   return (
     <Dialog
@@ -574,6 +762,15 @@ export function AppearanceDialog(props: Props): React.JSX.Element {
           >
             <ImageIcon size={14} />
             静态壁纸
+          </button>
+          <button
+            aria-pressed={activeTab === "dynamic"}
+            className="appearance-nav-button"
+            onClick={() => setActiveTab("dynamic")}
+            type="button"
+          >
+            <MonitorPlay size={14} />
+            wallpaper
           </button>
           <button
             aria-pressed={activeTab === "font"}
@@ -613,6 +810,18 @@ export function AppearanceDialog(props: Props): React.JSX.Element {
               ))}
             </div>
           </section>
+        ) : activeTab === "dynamic" ? (
+          <DynamicWallpaperPanel
+            activeId={props.wallpaper.dynamic?.id ?? null}
+            busy={props.busy}
+            controls={props.appearance.dynamicWallpaper}
+            dynamicWallpapers={props.dynamicWallpapers}
+            onResetControls={() => props.onUpdate(resetDynamicWallpaperControls(props.appearance))}
+            onSelect={props.onSetDynamicWallpaper}
+            onUpdateControls={(controls) =>
+              props.onUpdate({ ...props.appearance, dynamicWallpaper: controls })
+            }
+          />
         ) : activeTab === "font" ? (
           <section aria-label="字体外观" className="appearance-panel appearance-font-panel">
             <FontColorWorkspace
@@ -639,38 +848,12 @@ export function AppearanceDialog(props: Props): React.JSX.Element {
                 ))}
               </div>
 
-              <section className="appearance-adjust-panel">
-                <header className="appearance-panel-header">
-                  <h3 id="appearance-wallpaper-title">壁纸微调参数</h3>
-                  <button
-                    className="appearance-reset-button"
-                    onClick={restoreDefaultWallpaperControls}
-                    title="恢复默认"
-                    type="button"
-                  >
-                    <RotateCcw size={11} />
-                    恢复默认
-                  </button>
-                </header>
-                <div className="appearance-controls-list">
-                  {NUMERIC_CONTROLS.map((control) => (
-                    <label className="appearance-control-row" key={control.key}>
-                      <span>{control.label}</span>
-                      <input
-                        max={100}
-                        min={0}
-                        onChange={(event) =>
-                          updateNumericControl(control, Number(event.currentTarget.value))
-                        }
-                        onWheel={(event) => wheelNumericControl(event, control)}
-                        type="range"
-                        value={control.fromAppearance(props.appearance)}
-                      />
-                      <output>{control.fromAppearance(props.appearance)}</output>
-                    </label>
-                  ))}
-                </div>
-              </section>
+              <WallpaperAdjustPanel
+                controls={props.appearance}
+                onReset={() => props.onUpdate(resetWallpaperControls(props.appearance))}
+                onUpdate={(controls) => props.onUpdate({ ...props.appearance, ...controls })}
+                titleId="appearance-wallpaper-title"
+              />
             </div>
           </section>
         )}

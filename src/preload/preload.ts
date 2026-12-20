@@ -2,8 +2,11 @@ import { contextBridge, type IpcRendererEvent, ipcRenderer, webUtils } from "ele
 import { z } from "zod";
 import {
   AppearanceSettingsDtoSchema,
+  DynamicWallpaperListDtoSchema,
+  SetDynamicWallpaperRequestSchema,
   UpdateAppearanceRequestSchema,
   WallpaperSlotRequestSchema,
+  WallpaperStateDtoSchema,
 } from "../shared/appearance-contracts";
 import { APP_NAME, APP_RELEASE_NOTES, APP_VERSION } from "../shared/contracts";
 import {
@@ -102,23 +105,13 @@ const UpdateCheckResultValueSchema = apiResultSchema(UpdateCheckResultSchema);
 const AppearanceResultSchema = apiResultSchema(
   z.object({
     appearance: AppearanceSettingsDtoSchema,
-    wallpaper: z.object({
-      slots: z.tuple([
-        z.string().nullable(),
-        z.string().nullable(),
-        z.string().nullable(),
-        z.string().nullable(),
-        z.string().nullable(),
-      ]),
-      activeSlot: z
-        .union([z.literal(0), z.literal(1), z.literal(2), z.literal(3), z.literal(4)])
-        .nullable(),
-    }),
+    wallpaper: WallpaperStateDtoSchema,
   }),
 );
 const AppearanceUpdateResultSchema = apiResultSchema(
   z.object({ appearance: AppearanceSettingsDtoSchema }),
 );
+const DynamicWallpaperListResultSchema = apiResultSchema(DynamicWallpaperListDtoSchema);
 
 async function invoke<T>(
   channel: string,
@@ -324,6 +317,12 @@ const api = {
   deleteWallpaper: (request) => {
     WallpaperSlotRequestSchema.parse(request);
     return invoke(IPC_CHANNELS.deleteWallpaper, AppearanceResultSchema, request);
+  },
+  listDynamicWallpapers: () =>
+    invoke(IPC_CHANNELS.listDynamicWallpapers, DynamicWallpaperListResultSchema),
+  setDynamicWallpaper: (request) => {
+    SetDynamicWallpaperRequestSchema.parse(request);
+    return invoke(IPC_CHANNELS.setDynamicWallpaper, AppearanceResultSchema, request);
   },
   update: {
     check: () => invoke(IPC_CHANNELS.checkUpdate, UpdateCheckResultValueSchema),

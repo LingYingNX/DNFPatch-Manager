@@ -33,6 +33,9 @@ export type WallpaperService = {
   readonly delete: (
     slot: WallpaperSlot,
   ) => Promise<Result<{ readonly slot: WallpaperSlot }, WallpaperServiceError>>;
+  readonly setDynamic: (
+    id: string | null,
+  ) => Promise<Result<{ readonly dynamicId: string | null }, StateStoreError>>;
 };
 
 type WallpaperServiceOptions = {
@@ -62,6 +65,7 @@ export function createWallpaperService(options: WallpaperServiceOptions): Wallpa
       ...current.value,
       slots,
       activeSlot: shouldActivate ? request.slot : current.value.activeSlot,
+      dynamicId: shouldActivate ? null : current.value.dynamicId,
     });
     if (!written.ok) {
       const cleanup = await options.assets.remove(copied.value.assetName);
@@ -86,7 +90,11 @@ export function createWallpaperService(options: WallpaperServiceOptions): Wallpa
       const current = await readWallpaperState(options.store);
       if (!current.ok) return current;
       if (current.value.slots[slot] === null) return err({ code: "WALLPAPER_EMPTY" });
-      const written = await options.store.write({ ...current.value, activeSlot: slot });
+      const written = await options.store.write({
+        ...current.value,
+        activeSlot: slot,
+        dynamicId: null,
+      });
       return written.ok ? ok({ activeSlot: slot }) : written;
     },
     async delete(slot) {
@@ -110,6 +118,16 @@ export function createWallpaperService(options: WallpaperServiceOptions): Wallpa
       if (!written.ok) return written;
       const removed = await options.assets.remove(assetName);
       return removed.ok ? ok({ slot }) : removed;
+    },
+    async setDynamic(id) {
+      const current = await readWallpaperState(options.store);
+      if (!current.ok) return current;
+      const written = await options.store.write({
+        ...current.value,
+        dynamicId: id,
+        activeSlot: id === null ? current.value.activeSlot : null,
+      });
+      return written.ok ? ok({ dynamicId: id }) : written;
     },
   };
 }

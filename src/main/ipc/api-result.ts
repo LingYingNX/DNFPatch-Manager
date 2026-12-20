@@ -30,6 +30,8 @@ const ERROR_MESSAGES: Readonly<Record<string, string>> = {
   ASSET_NAME_INVALID: "受管图片名称无效",
   ASSET_URL_INVALID: "受管图片地址无效",
   ASSET_IO: "图片文件操作失败",
+  WALLPAPER_ENGINE_ITEM_MISSING: "动态壁纸不存在或已被移除",
+  WALLPAPER_ENGINE_NOT_EMBEDDABLE: "该壁纸类型无法在软件内播放",
   READ_ONLY_RECOVERY: "状态文件损坏，应用已进入只读恢复模式",
   ROLLBACK_FAILED: "文件回滚失败，请按恢复日志手工检查",
   PRESET_NOT_FOUND: "预设不存在",

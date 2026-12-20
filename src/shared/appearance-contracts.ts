@@ -16,6 +16,33 @@ export const WallpaperSlotSchema = z.union([
 ]);
 export type WallpaperSlot = z.infer<typeof WallpaperSlotSchema>;
 
+export const DynamicWallpaperTypeSchema = z.enum(["video", "web", "scene", "other"]);
+export type DynamicWallpaperType = z.infer<typeof DynamicWallpaperTypeSchema>;
+
+export const DynamicWallpaperDtoSchema = z.object({
+  id: z.string().min(1),
+  title: z.string(),
+  type: DynamicWallpaperTypeSchema,
+  embeddable: z.boolean(),
+  previewUrl: z.string().min(1).nullable(),
+});
+export type DynamicWallpaperDto = z.infer<typeof DynamicWallpaperDtoSchema>;
+
+export const DynamicWallpaperListDtoSchema = z.object({
+  installed: z.boolean(),
+  items: z.array(DynamicWallpaperDtoSchema),
+});
+export type DynamicWallpaperListDto = z.infer<typeof DynamicWallpaperListDtoSchema>;
+
+export const ActiveDynamicWallpaperDtoSchema = z.object({
+  id: z.string().min(1),
+  title: z.string(),
+  type: z.enum(["video", "web"]),
+  previewUrl: z.string().min(1).nullable(),
+  playbackUrl: z.string().min(1),
+});
+export type ActiveDynamicWallpaperDto = z.infer<typeof ActiveDynamicWallpaperDtoSchema>;
+
 export const WallpaperStateDtoSchema = z.object({
   slots: z.tuple([
     z.string().min(1).nullable(),
@@ -25,8 +52,10 @@ export const WallpaperStateDtoSchema = z.object({
     z.string().min(1).nullable(),
   ]),
   activeSlot: WallpaperSlotSchema.nullable(),
+  dynamic: ActiveDynamicWallpaperDtoSchema.nullable(),
 });
 export type WallpaperStateDto = z.infer<typeof WallpaperStateDtoSchema>;
+
 export const AppearanceBundleDtoSchema = z.object({
   appearance: AppearanceSettingsDtoSchema,
   wallpaper: WallpaperStateDtoSchema,
@@ -34,6 +63,7 @@ export const AppearanceBundleDtoSchema = z.object({
 export type AppearanceBundleDto = z.infer<typeof AppearanceBundleDtoSchema>;
 
 export type WallpaperSlotRequest = { readonly slot: WallpaperSlot };
+export type SetDynamicWallpaperRequest = { readonly id: string | null };
 export type AppearanceApi = {
   readonly getAppearance: () => Promise<ApiResult<AppearanceBundleDto>>;
   readonly updateAppearance: (
@@ -48,7 +78,14 @@ export type AppearanceApi = {
   readonly deleteWallpaper: (
     request: WallpaperSlotRequest,
   ) => Promise<ApiResult<AppearanceBundleDto>>;
+  readonly listDynamicWallpapers: () => Promise<ApiResult<DynamicWallpaperListDto>>;
+  readonly setDynamicWallpaper: (
+    request: SetDynamicWallpaperRequest,
+  ) => Promise<ApiResult<AppearanceBundleDto>>;
 };
 
 export const WallpaperImportRequestSchema = z.object({ slot: WallpaperSlotSchema });
 export const WallpaperSlotRequestSchema = z.object({ slot: WallpaperSlotSchema });
+export const SetDynamicWallpaperRequestSchema = z.object({
+  id: z.string().min(1).max(1024).nullable(),
+});

@@ -14,6 +14,7 @@ import { useWorkspaceOperations } from "../workspace/useWorkspaceOperations";
 import { AppearanceDialog } from "./AppearanceDialog";
 import { type CategoryDialog, CategoryDialogs } from "./CategoryDialogs";
 import { CategorySidebar } from "./CategorySidebar";
+import { DynamicWallpaperLayer } from "./DynamicWallpaperLayer";
 import { ItemWorkspace, type MoveTarget } from "./ItemWorkspace";
 import { type OperationDialog, OperationDialogs } from "./OperationDialogs";
 import { type PresetDialog, PresetDialogs } from "./PresetDialogs";
@@ -346,6 +347,7 @@ export function WorkspaceApp({ client }: WorkspaceAppProps): React.JSX.Element {
       data-read-only={recovery.readOnly}
       style={{ "--sidebar-width": `${sidebarWidth}px` } as React.CSSProperties}
     >
+      <DynamicWallpaperLayer wallpaper={appearance.wallpaper.dynamic} />
       <WindowTitleBar client={client} update={appUpdate} />
       {recovery.readOnly ? (
         <div className="recovery-banner" role="alert">
@@ -442,10 +444,16 @@ export function WorkspaceApp({ client }: WorkspaceAppProps): React.JSX.Element {
         <AppearanceDialog
           appearance={appearance.appearance}
           busy={appearance.busy}
+          dynamicWallpapers={{
+            list: appearance.dynamicWallpapers,
+            loading: appearance.dynamicWallpapersLoading,
+          }}
           onActivateWallpaper={(slot) => void appearance.activateWallpaper(slot)}
           onClose={() => setAppearanceOpen(false)}
           onDeleteWallpaper={(slot) => void appearance.deleteWallpaper(slot)}
           onImportWallpaper={(slot) => void appearance.importWallpaper(slot)}
+          onLoadDynamicWallpapers={appearance.loadDynamicWallpapers}
+          onSetDynamicWallpaper={(id) => void appearance.setDynamicWallpaper(id)}
           onUpdate={(next) => void appearance.update(next)}
           wallpaper={appearance.wallpaper}
         />

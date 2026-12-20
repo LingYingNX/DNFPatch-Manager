@@ -11,7 +11,10 @@ import { createPreviewStateStore, readPreviewState } from "../../src/core/previe
 import {
   AppearanceSettingsSchema,
   defaultAppearanceSettings,
+  defaultWallpaperControls,
   PreviewStateSchema,
+  resetDynamicWallpaperControls,
+  resetWallpaperControls,
   WallpaperStateSchema,
 } from "../../src/core/state/schemas";
 import {
@@ -153,6 +156,49 @@ describe("appearance state", () => {
     ).toBe(false);
   });
 
+  it.each([
+    ["temperature", -101],
+    ["temperature", 101],
+    ["saturation", -1],
+    ["saturation", 201],
+    ["contrast", -1],
+    ["contrast", 201],
+    ["scale", 49],
+    ["scale", 201],
+    ["opacity", -1],
+    ["opacity", 101],
+    ["blur", -1],
+    ["blur", 41],
+    ["positionX", -1],
+    ["positionX", 101],
+    ["positionY", -1],
+    ["positionY", 101],
+  ])("rejects dynamic wallpaper %s outside its required range", (field, value) => {
+    const defaults = defaultAppearanceSettings();
+    expect(
+      AppearanceSettingsSchema.safeParse({
+        ...defaults,
+        dynamicWallpaper: { ...defaults.dynamicWallpaper, [field]: value },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("keeps static and dynamic wallpaper controls independent when resetting", () => {
+    const customized = {
+      ...defaultAppearanceSettings(),
+      opacity: 80,
+      dynamicWallpaper: { ...defaultWallpaperControls(), opacity: 30, scale: 150 },
+    };
+
+    const resetStatic = resetWallpaperControls(customized);
+    expect(resetStatic.opacity).toBe(50);
+    expect(resetStatic.dynamicWallpaper).toEqual(customized.dynamicWallpaper);
+
+    const resetDynamic = resetDynamicWallpaperControls(customized);
+    expect(resetDynamic.opacity).toBe(80);
+    expect(resetDynamic.dynamicWallpaper).toEqual(defaultWallpaperControls());
+  });
+
   it("accepts separate navigation and patch-card fonts and colors", () => {
     expect(
       AppearanceSettingsSchema.safeParse({
@@ -229,8 +275,31 @@ describe("preview and wallpaper state", () => {
     expect(previews).toEqual({ ok: true, value: { formatVersion: 1, bindings: [] } });
     expect(wallpapers).toEqual({
       ok: true,
-      value: { formatVersion: 1, slots: [null, null, null, null, null], activeSlot: null },
+      value: {
+        formatVersion: 1,
+        slots: [null, null, null, null, null],
+        activeSlot: null,
+        dynamicId: null,
+      },
     });
+  });
+
+  it("defaults the dynamic wallpaper field for legacy wallpaper state files", () => {
+    const parsed = WallpaperStateSchema.safeParse({
+      formatVersion: 1,
+      slots: ["a.png", null, null, null, null],
+      activeSlot: 0,
+    });
+    expect(parsed.success).toBe(true);
+    expect(parsed.success ? parsed.data.dynamicId : "missing").toBeNull();
+    expect(
+      WallpaperStateSchema.safeParse({
+        formatVersion: 1,
+        slots: [null, null, null, null, null],
+        activeSlot: 0,
+        dynamicId: "workshop:1",
+      }).success,
+    ).toBe(false);
   });
 
   it("rejects duplicate preview identities and activation of an empty wallpaper slot", () => {

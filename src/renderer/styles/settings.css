@@ -1217,20 +1217,23 @@
    否则 Chromium 会改用原生渲染、禁用 ::-webkit-scrollbar。 */
 .appearance-wallpaper-slots::-webkit-scrollbar,
 .appearance-font-colors::-webkit-scrollbar,
-.appearance-theme-grid::-webkit-scrollbar {
+.appearance-theme-grid::-webkit-scrollbar,
+.appearance-dynamic-grid::-webkit-scrollbar {
   width: 3px;
   height: 3px;
 }
 
 .appearance-wallpaper-slots::-webkit-scrollbar-track,
 .appearance-font-colors::-webkit-scrollbar-track,
-.appearance-theme-grid::-webkit-scrollbar-track {
+.appearance-theme-grid::-webkit-scrollbar-track,
+.appearance-dynamic-grid::-webkit-scrollbar-track {
   background: transparent;
 }
 
 .appearance-wallpaper-slots::-webkit-scrollbar-thumb,
 .appearance-font-colors::-webkit-scrollbar-thumb,
-.appearance-theme-grid::-webkit-scrollbar-thumb {
+.appearance-theme-grid::-webkit-scrollbar-thumb,
+.appearance-dynamic-grid::-webkit-scrollbar-thumb {
   border-radius: var(--radius-pill);
   background: linear-gradient(
     180deg,
@@ -1243,13 +1246,170 @@
 
 .appearance-wallpaper-slots:hover::-webkit-scrollbar-thumb,
 .appearance-font-colors:hover::-webkit-scrollbar-thumb,
-.appearance-theme-grid:hover::-webkit-scrollbar-thumb {
+.appearance-theme-grid:hover::-webkit-scrollbar-thumb,
+.appearance-dynamic-grid:hover::-webkit-scrollbar-thumb {
   background: linear-gradient(
     180deg,
     rgb(var(--scrollbar-thumb-start-rgb)),
     rgb(var(--scrollbar-thumb-mid-rgb)),
     rgb(var(--scrollbar-thumb-end-rgb))
   );
+}
+
+.appearance-dynamic-panel {
+  padding: 10px 14px;
+}
+
+.appearance-dynamic-empty {
+  margin: 0;
+  padding: 24px 0;
+  color: var(--color-text-tertiary);
+  font-size: var(--font-sm);
+  text-align: center;
+}
+
+.appearance-dynamic-layout {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  align-items: stretch;
+  gap: 12px;
+  overflow: hidden;
+}
+
+.appearance-dynamic-browser {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+}
+
+.appearance-dynamic-grid {
+  display: grid;
+  min-height: 0;
+  flex: 1 1 auto;
+  align-content: start;
+  /* 卡片是 overflow:hidden 的按钮，自动最小尺寸为 0；网格高度固定且内容超出时
+     auto 行会被压扁成 2px（缩略图变横线）。行高必须锁成 max-content。 */
+  grid-auto-rows: max-content;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 8px;
+  padding-right: 2px;
+  overflow-y: auto;
+}
+
+.appearance-dynamic-pager {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding-top: 6px;
+}
+
+.appearance-dynamic-page-button {
+  display: grid;
+  width: var(--size-xs);
+  height: var(--size-xs);
+  padding: 0;
+  place-items: center;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-secondary);
+  background: var(--color-elevated);
+  cursor: pointer;
+}
+
+.appearance-dynamic-page-button:hover:not(:disabled) {
+  border-color: var(--color-primary);
+  color: var(--color-text-primary);
+}
+
+.appearance-dynamic-page-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.appearance-dynamic-page-info {
+  color: var(--color-text-tertiary);
+  font-size: var(--font-xs);
+  white-space: nowrap;
+}
+
+.appearance-dynamic-card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  color: var(--color-text-secondary);
+  background: var(--color-surface);
+  cursor: pointer;
+  text-align: left;
+}
+
+.appearance-dynamic-card:hover:not(:disabled) {
+  border-color: var(--color-primary);
+  background: var(--color-elevated);
+}
+
+.appearance-dynamic-card[data-active="true"] {
+  border-color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 18%, var(--color-surface));
+  box-shadow: 0 2px 8px var(--color-focus);
+}
+
+.appearance-dynamic-card:disabled {
+  cursor: not-allowed;
+  opacity: 0.72;
+}
+
+.appearance-dynamic-thumb {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: var(--color-canvas);
+}
+
+.appearance-dynamic-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.appearance-dynamic-no-preview {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  place-items: center;
+  color: var(--color-text-tertiary);
+}
+
+.appearance-dynamic-type {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  color: var(--color-text-secondary);
+  background: color-mix(in srgb, var(--color-canvas) 82%, transparent);
+  font-size: var(--font-xs);
+}
+
+.appearance-dynamic-title {
+  display: block;
+  padding: 6px 8px;
+  overflow: hidden;
+  font-size: var(--font-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .appearance-wallpaper-item {
@@ -1347,6 +1507,10 @@
   flex-direction: column;
   align-self: stretch;
   overflow: hidden;
+}
+
+.appearance-dynamic-layout .appearance-adjust-panel {
+  flex: 0 0 176px;
 }
 
 .appearance-reset-button {

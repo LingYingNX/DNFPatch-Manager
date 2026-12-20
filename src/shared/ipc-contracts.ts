@@ -328,6 +328,8 @@ export const IPC_CHANNELS = {
   importWallpaper: "appearance:import-wallpaper",
   activateWallpaper: "appearance:activate-wallpaper",
   deleteWallpaper: "appearance:delete-wallpaper",
+  listDynamicWallpapers: "appearance:list-dynamic-wallpapers",
+  setDynamicWallpaper: "appearance:set-dynamic-wallpaper",
   presetsList: "presets:list",
   presetsCreate: "presets:create",
   presetsRename: "presets:rename",

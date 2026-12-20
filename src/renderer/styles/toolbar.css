@@ -240,6 +240,33 @@
   transform-origin: center;
 }
 
+/* Wallpaper Engine 动态壁纸背景层：使用独立的 --dynamic-wallpaper-* 参数变量，
+   与静态壁纸互不影响；默认铺满窗口（自适应大小），视频按 cover 裁切，平移只在缩放溢出内移动。 */
+.app-shell-dynamic-wallpaper {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  overflow: hidden;
+  filter: var(--dynamic-wallpaper-temperature-filter) saturate(var(--dynamic-wallpaper-saturation))
+    contrast(var(--dynamic-wallpaper-contrast)) blur(var(--dynamic-wallpaper-blur));
+  opacity: var(--dynamic-wallpaper-opacity);
+  pointer-events: none;
+  transform: translate(var(--dynamic-wallpaper-offset-x), var(--dynamic-wallpaper-offset-y))
+    scale(var(--dynamic-wallpaper-scale));
+  transform-origin: center;
+}
+
+.app-shell-dynamic-wallpaper video,
+.app-shell-dynamic-wallpaper iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  object-fit: cover;
+  pointer-events: none;
+}
+
 .workspace-layout {
   position: relative;
   z-index: 1;

@@ -8,6 +8,8 @@
  * 也能让 CSP（`src/renderer/index.html`）与这里保持同一个来源。
  */
 
+export { WALLPAPER_SCHEME } from "../shared/wallpaper-scheme";
+
 export const ASSET_SCHEME = "dnf-asset";
 export const LIBRARY_SCHEME = "dnf-library";
 
@@ -31,6 +33,16 @@ export const ASSET_SCHEME_PRIVILEGES = {
  * 因此这里只保留必要特权，CSP 侧由 `tests/unit/media-scheme-contracts.test.ts` 守护。
  */
 export const LIBRARY_SCHEME_PRIVILEGES = {
+  secure: true,
+  standard: true,
+  supportFetchAPI: true,
+} as const;
+
+/**
+ * Wallpaper Engine 动态壁纸资源（预览图、视频、网页壁纸及其静态资源）。
+ * `standard: true` 是 iframe 内相对路径解析的前提；`stream` 同样非必需。
+ */
+export const WALLPAPER_SCHEME_PRIVILEGES = {
   secure: true,
   standard: true,
   supportFetchAPI: true,

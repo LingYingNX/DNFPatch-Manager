@@ -1,8 +1,38 @@
-import type { AppearanceBundleDto } from "../../src/shared/appearance-contracts";
+import type {
+  AppearanceBundleDto,
+  DynamicWallpaperListDto,
+} from "../../src/shared/appearance-contracts";
 import type { DnfApi } from "../../src/shared/ipc-contracts";
 import type { CategorySnapshot } from "../../src/shared/library-dto";
 import type { LibraryChangedEvent } from "../../src/shared/library-events";
 import type { UpdateEvent } from "../../src/shared/update-contracts";
+
+const DYNAMIC_WALLPAPERS: DynamicWallpaperListDto = {
+  installed: true,
+  items: [
+    {
+      id: "workshop:1001",
+      title: "星空视频",
+      type: "video",
+      embeddable: true,
+      previewUrl: "dnf-wallpaper://project/workshop%3A1001/preview.jpg",
+    },
+    {
+      id: "workshop:1002",
+      title: "霓虹网页",
+      type: "web",
+      embeddable: true,
+      previewUrl: "dnf-wallpaper://project/workshop%3A1002/preview.jpg",
+    },
+    {
+      id: "workshop:1003",
+      title: "场景壁纸",
+      type: "scene",
+      embeddable: false,
+      previewUrl: "dnf-wallpaper://project/workshop%3A1003/preview.jpg",
+    },
+  ],
+};
 
 const appearanceState = {
   appearance: {
@@ -15,6 +45,16 @@ const appearanceState = {
     blur: 0,
     positionX: 50,
     positionY: 50,
+    dynamicWallpaper: {
+      temperature: 0,
+      saturation: 100,
+      contrast: 100,
+      scale: 100,
+      opacity: 50,
+      blur: 0,
+      positionX: 50,
+      positionY: 50,
+    },
     categoryTextColor: "#9AA0AE",
     selectedTint: "#5B6BFF",
     navigationFontColor: "#F2F4F8FF",
@@ -23,6 +63,7 @@ const appearanceState = {
   wallpaper: {
     slots: [null, null, null, null, null] as [null, null, null, null, null],
     activeSlot: null,
+    dynamic: null,
   },
 };
 const PRESET_ID = "0552babf-49b5-4390-96a7-1846a0c1e9f8";
@@ -47,6 +88,7 @@ export function createFakeApi(snapshot: CategorySnapshot): DnfApi {
         string | null,
       ],
       activeSlot: appearanceState.wallpaper.activeSlot,
+      dynamic: appearanceState.wallpaper.dynamic,
     },
   };
 
@@ -277,14 +319,14 @@ export function createFakeApi(snapshot: CategorySnapshot): DnfApi {
       slots[slot] = "imported-wallpaper.jpg";
       currentAppearanceState = {
         ...currentAppearanceState,
-        wallpaper: { slots, activeSlot: slot },
+        wallpaper: { slots, activeSlot: slot, dynamic: null },
       };
       return { ok: true, value: currentAppearanceState };
     },
     activateWallpaper: async ({ slot }) => {
       currentAppearanceState = {
         ...currentAppearanceState,
-        wallpaper: { ...currentAppearanceState.wallpaper, activeSlot: slot },
+        wallpaper: { ...currentAppearanceState.wallpaper, activeSlot: slot, dynamic: null },
       };
       return { ok: true, value: currentAppearanceState };
     },
@@ -305,6 +347,47 @@ export function createFakeApi(snapshot: CategorySnapshot): DnfApi {
             currentAppearanceState.wallpaper.activeSlot === slot
               ? null
               : currentAppearanceState.wallpaper.activeSlot,
+          dynamic: currentAppearanceState.wallpaper.dynamic,
+        },
+      };
+      return { ok: true, value: currentAppearanceState };
+    },
+    listDynamicWallpapers: async () => ({ ok: true, value: DYNAMIC_WALLPAPERS }),
+    setDynamicWallpaper: async ({ id }) => {
+      if (id === null) {
+        currentAppearanceState = {
+          ...currentAppearanceState,
+          wallpaper: { ...currentAppearanceState.wallpaper, dynamic: null },
+        };
+        return { ok: true, value: currentAppearanceState };
+      }
+      const item = DYNAMIC_WALLPAPERS.items.find((candidate) => candidate.id === id);
+      if (item === undefined) {
+        return {
+          ok: false,
+          error: { code: "WALLPAPER_ENGINE_ITEM_MISSING", message: "动态壁纸不存在或已被移除" },
+        };
+      }
+      if (!item.embeddable || item.type === "scene" || item.type === "other") {
+        return {
+          ok: false,
+          error: { code: "WALLPAPER_ENGINE_NOT_EMBEDDABLE", message: "该壁纸类型无法在软件内播放" },
+        };
+      }
+      currentAppearanceState = {
+        ...currentAppearanceState,
+        wallpaper: {
+          ...currentAppearanceState.wallpaper,
+          activeSlot: null,
+          dynamic: {
+            id: item.id,
+            title: item.title,
+            type: item.type,
+            previewUrl: item.previewUrl,
+            playbackUrl: `dnf-wallpaper://project/${encodeURIComponent(item.id)}/${
+              item.type === "video" ? "video.mp4" : "index.html"
+            }`,
+          },
         },
       };
       return { ok: true, value: currentAppearanceState };

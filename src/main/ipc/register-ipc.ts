@@ -4,6 +4,7 @@ import { type BrowserWindow, ipcMain, shell } from "electron";
 import type { ZodType } from "zod";
 import { dissolveGroupLifecycle } from "../../core/application/library-lifecycle-service";
 import { resolveLibraryPath } from "../../core/paths/library-path";
+import { createWallpaperEngineCatalog } from "../../core/wallpapers/wallpaper-engine-catalog";
 import {
   AddGroupMembersRequestSchema,
   type ApiResult,
@@ -26,6 +27,7 @@ import {
 import { isLibraryPatchPath } from "../../shared/library-patch-extensions";
 import type { AppPaths, LibraryRoot } from "../app-paths";
 import { createDesktopRuntime, type DesktopRuntime } from "../desktop-runtime";
+import { readSteamInstallPaths } from "../steam-paths";
 import { apiError, toApiResult } from "./api-result";
 import { registerAppearanceIpc } from "./appearance-ipc";
 import { pinCurrentSiblingOrder, registerCategoryCommandIpc } from "./category-command-ipc";
@@ -71,6 +73,9 @@ export async function registerIpc(
       defaultLibraryRoot: defaultLibraryRoot ?? runtimeOrPaths.libraryRoot,
       onPatchLibraryChanged: undefined,
       paths: runtimeOrPaths,
+      wallpaperEngine: createWallpaperEngineCatalog({
+        readSteamPaths: readSteamInstallPaths,
+      }),
       window,
     });
     compatibilityRuntime = runtime;
@@ -134,7 +139,13 @@ export async function registerIpc(
     mutationMutex,
   });
   registerPresetIpc({ service: presetService, mutationMutex });
-  registerAppearanceIpc({ binding, mutationMutex, wallpaper: runtime.wallpaper, window });
+  registerAppearanceIpc({
+    binding,
+    mutationMutex,
+    wallpaper: runtime.wallpaper,
+    wallpaperEngine: runtime.wallpaperEngine,
+    window,
+  });
   registerPreviewIpc({ libraryRoot: paths.libraryRoot, mutationMutex, previews, window });
 
   register(IPC_CHANNELS.scan, ScanRequestSchema, async (request) =>

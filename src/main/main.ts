@@ -1,9 +1,12 @@
 import { dirname, join } from "node:path";
 import { app, BrowserWindow, Menu, screen } from "electron";
 import { createAppSettingsStore, readAppSettings } from "../core/appearance/appearance-settings";
+import { createWallpaperEngineCatalog } from "../core/wallpapers/wallpaper-engine-catalog";
 import { applyLibraryDirectory, resolveRuntimeAppPaths } from "./app-paths";
 import { createDesktopSession } from "./desktop-session";
 import { registerManagedAssetProtocol } from "./managed-asset-protocol";
+import { readSteamInstallPaths } from "./steam-paths";
+import { registerWallpaperEngineProtocol } from "./wallpaper-engine-protocol";
 import { recoverWindowPosition } from "./window-placement";
 
 function createWindow(): BrowserWindow {
@@ -78,6 +81,10 @@ if (!hasSingleInstanceLock) {
     app.setPath("userData", electronDataRoot);
     app.setPath("sessionData", join(electronDataRoot, "session"));
     registerManagedAssetProtocol(paths);
+    const wallpaperEngine = createWallpaperEngineCatalog({
+      readSteamPaths: readSteamInstallPaths,
+    });
+    registerWallpaperEngineProtocol(wallpaperEngine);
 
     const openWindow = async (): Promise<void> => {
       const nextWindow = createWindow();
@@ -85,6 +92,7 @@ if (!hasSingleInstanceLock) {
         basePaths,
         initialPaths: paths,
         isPackaged: app.isPackaged,
+        wallpaperEngine,
         window: nextWindow,
       });
       loadRenderer(nextWindow);

@@ -82,6 +82,9 @@ vi.mock("../src/main/managed-asset-protocol", () => ({
   registerLibraryPreviewProtocol: vi.fn(),
   registerManagedAssetProtocol: vi.fn(),
 }));
+vi.mock("../src/main/wallpaper-engine-protocol", () => ({
+  registerWallpaperEngineProtocol: vi.fn(),
+}));
 vi.mock("../src/main/window-placement", () => ({
   recoverWindowPosition: () => ({ x: 0, y: 0 }),
 }));

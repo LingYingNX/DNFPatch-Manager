@@ -3,6 +3,7 @@ import { defaultAppearanceSettings } from "../../core/state/schemas";
 import type {
   AppearanceBundleDto,
   AppearanceSettingsDto,
+  DynamicWallpaperListDto,
   WallpaperSlot,
 } from "../../shared/appearance-contracts";
 import type { DnfApi } from "../../shared/ipc-contracts";
@@ -11,6 +12,7 @@ import type { Notice } from "./model";
 const EMPTY_WALLPAPER: AppearanceBundleDto["wallpaper"] = {
   slots: [null, null, null, null, null],
   activeSlot: null,
+  dynamic: null,
 };
 const MINIMUM_WALLPAPER_CONTRAST_PERCENT = 50;
 const APPEARANCE_PERSIST_DELAY_MS = 250;
@@ -26,6 +28,21 @@ function wallpaperPanOffset(position: number, marginPercent: number): string {
   return `${offset}%`;
 }
 
+/**
+ * 动态壁纸默认铺满窗口（inset: 0），没有静态壁纸那种外扩余量。
+ * 平移只在缩放产生的溢出范围内移动：scale = 1 时偏移恒为 0，不会露出底色。
+ */
+function dynamicWallpaperPanOffset(position: number, scalePercent: number): string {
+  const zoom = Math.max(1, scalePercent / 100);
+  return `${(50 - position) * (zoom - 1)}%`;
+}
+
+function wallpaperTemperatureFilter(temperature: number): string {
+  const magnitude = Math.abs(temperature) / 100;
+  const hue = temperature > 0 ? -magnitude * 18 : magnitude * 18;
+  return `sepia(${magnitude * 0.35}) hue-rotate(${hue}deg)`;
+}
+
 export function useAppearance(
   client: DnfApi | undefined,
   showNotice: (notice: Notice | null) => void,
@@ -33,6 +50,8 @@ export function useAppearance(
   const [appearance, setAppearance] = useState<AppearanceSettingsDto>(defaultAppearanceSettings());
   const [wallpaper, setWallpaper] = useState(EMPTY_WALLPAPER);
   const [busy, setBusy] = useState(false);
+  const [dynamicWallpapers, setDynamicWallpapers] = useState<DynamicWallpaperListDto | null>(null);
+  const [dynamicWallpapersLoading, setDynamicWallpapersLoading] = useState(false);
   const pendingAppearanceRef = useRef<AppearanceSettingsDto | null>(null);
   const persistedAppearanceRef = useRef<AppearanceSettingsDto>(appearance);
   const persistTimerRef = useRef<number | null>(null);
@@ -40,9 +59,7 @@ export function useAppearance(
   useEffect(() => {
     const root = document.documentElement;
     const activeName = wallpaper.activeSlot === null ? null : wallpaper.slots[wallpaper.activeSlot];
-    const temperatureMagnitude = Math.abs(appearance.temperature) / 100;
-    const temperatureHue =
-      appearance.temperature > 0 ? -temperatureMagnitude * 18 : temperatureMagnitude * 18;
+    const dynamicControls = appearance.dynamicWallpaper;
     const navigationFontColor =
       appearance.theme === "high-contrast" ? "#FFFFFFFF" : appearance.navigationFontColor;
     const patchCardFontColor =
@@ -69,7 +86,28 @@ export function useAppearance(
     );
     root.style.setProperty(
       "--wallpaper-temperature-filter",
-      `sepia(${temperatureMagnitude * 0.35}) hue-rotate(${temperatureHue}deg)`,
+      wallpaperTemperatureFilter(appearance.temperature),
+    );
+    // 动态壁纸使用独立的参数变量，与静态壁纸互不影响。
+    root.style.setProperty("--dynamic-wallpaper-scale", `${dynamicControls.scale / 100}`);
+    root.style.setProperty("--dynamic-wallpaper-opacity", `${dynamicControls.opacity / 100}`);
+    root.style.setProperty("--dynamic-wallpaper-blur", `${dynamicControls.blur}px`);
+    root.style.setProperty(
+      "--dynamic-wallpaper-offset-x",
+      dynamicWallpaperPanOffset(dynamicControls.positionX, dynamicControls.scale),
+    );
+    root.style.setProperty(
+      "--dynamic-wallpaper-offset-y",
+      dynamicWallpaperPanOffset(dynamicControls.positionY, dynamicControls.scale),
+    );
+    root.style.setProperty(
+      "--dynamic-wallpaper-temperature-filter",
+      wallpaperTemperatureFilter(dynamicControls.temperature),
+    );
+    root.style.setProperty("--dynamic-wallpaper-saturation", `${dynamicControls.saturation}%`);
+    root.style.setProperty(
+      "--dynamic-wallpaper-contrast",
+      `${Math.max(MINIMUM_WALLPAPER_CONTRAST_PERCENT, dynamicControls.contrast)}%`,
     );
     root.style.setProperty("--selected-tint", appearance.selectedTint);
     root.style.setProperty("--navigation-font-color", navigationFontColor);
@@ -157,11 +195,43 @@ export function useAppearance(
     }
   };
 
+  const loadDynamicWallpapers = useCallback(async (): Promise<void> => {
+    if (client === undefined) return;
+    setDynamicWallpapersLoading(true);
+    try {
+      const result = await client.listDynamicWallpapers();
+      if (result.ok) setDynamicWallpapers(result.value);
+      else showNotice({ tone: "error", message: result.error.message });
+    } catch {
+      showNotice({ tone: "error", message: "读取 Wallpaper Engine 壁纸失败。" });
+    } finally {
+      setDynamicWallpapersLoading(false);
+    }
+  }, [client, showNotice]);
+
+  const setDynamicWallpaper = async (id: string | null): Promise<void> => {
+    if (client === undefined) return;
+    setBusy(true);
+    try {
+      const result = await client.setDynamicWallpaper({ id });
+      if (result.ok) applyBundle(result.value);
+      else showNotice({ tone: "error", message: result.error.message });
+    } catch {
+      showNotice({ tone: "error", message: "设置动态壁纸失败。" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return {
     appearance,
     busy,
     wallpaper,
     update,
+    dynamicWallpapers,
+    dynamicWallpapersLoading,
+    loadDynamicWallpapers,
+    setDynamicWallpaper,
     importWallpaper: (slot: WallpaperSlot) =>
       client === undefined
         ? Promise.resolve()

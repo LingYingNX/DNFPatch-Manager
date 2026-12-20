@@ -12,6 +12,7 @@ const settingsCss = readFileSync(
   resolve(process.cwd(), "src/renderer/styles/settings.css"),
   "utf8",
 );
+const toolbarCss = readFileSync(resolve(process.cwd(), "src/renderer/styles/toolbar.css"), "utf8");
 
 describe("appearance settings", () => {
   afterEach(cleanup);
@@ -447,6 +448,7 @@ describe("appearance settings", () => {
             string | null,
           ],
           activeSlot: 0,
+          dynamic: null,
         },
       },
     });
@@ -464,6 +466,170 @@ describe("appearance settings", () => {
       ),
     ).toHaveLength(4);
     expect(screen.getAllByRole("button", { name: "删除壁纸 1" })).toHaveLength(1);
+  });
+
+  it("lists local Wallpaper Engine wallpapers and applies video/web ones as the background", async () => {
+    // jsdom 不做布局计算，这里锁住真实 Electron 复现过的回归点：网格容器高度固定时
+    // overflow:hidden 的按钮卡片会把 auto 行压成 2px，缩略图退化成横线。
+    expect(settingsCss).toMatch(
+      /\.appearance-dynamic-grid\s*\{[^}]*grid-auto-rows:\s*max-content;/u,
+    );
+    // 动态壁纸默认铺满窗口（自适应大小），不再使用静态壁纸那套外扩 inset。
+    expect(toolbarCss).toMatch(/\.app-shell-dynamic-wallpaper\s*\{[^}]*inset:\s*0;/u);
+    const api = createFakeApi(WORKSPACE_SNAPSHOT);
+    const setDynamicWallpaper = vi.fn(api.setDynamicWallpaper);
+    render(<App api={{ ...api, setDynamicWallpaper }} />);
+    fireEvent.click(await screen.findByRole("button", { name: "调整外观" }));
+
+    const dialog = screen.getByRole("dialog", { name: "调整外观" });
+    const navButtons = within(dialog)
+      .getAllByRole("button")
+      .filter((button) => button.className.includes("appearance-nav-button"));
+    expect(navButtons.map((button) => button.textContent?.trim())).toEqual([
+      "外观主题",
+      "静态壁纸",
+      "wallpaper",
+      "字体外观",
+    ]);
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "wallpaper" }));
+    const videoCard = await within(dialog).findByRole("button", { name: /星空视频/u });
+    expect(videoCard).toBeEnabled();
+    // 只能由 Wallpaper Engine 播放的壁纸（场景类）不在列表中显示；页签头部说明与刷新按钮也已移除。
+    expect(within(dialog).queryByRole("button", { name: /场景壁纸/u })).not.toBeInTheDocument();
+    expect(within(dialog).queryByText("场景 · 仅封面")).not.toBeInTheDocument();
+    expect(within(dialog).queryByText("Wallpaper Engine 动态壁纸")).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "刷新动态壁纸" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/场景类（scene）/u)).not.toBeInTheDocument();
+    expect(within(dialog).getByText("第 1 / 1 页 · 共 2 个")).toBeInTheDocument();
+    expect(within(dialog).getByRole("region", { name: "wallpaper" })).toBeInTheDocument();
+    fireEvent.click(videoCard);
+    await waitFor(() => expect(setDynamicWallpaper).toHaveBeenCalledWith({ id: "workshop:1001" }));
+    const layer = await screen.findByTestId("dynamic-wallpaper-layer");
+    expect(layer.querySelector("video")).toHaveAttribute(
+      "src",
+      "dnf-wallpaper://project/workshop%3A1001/video.mp4",
+    );
+    expect(within(dialog).getByRole("button", { name: /星空视频/u })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    fireEvent.click(within(dialog).getByRole("button", { name: /星空视频/u }));
+    await waitFor(() => expect(setDynamicWallpaper).toHaveBeenLastCalledWith({ id: null }));
+    await waitFor(() =>
+      expect(screen.queryByTestId("dynamic-wallpaper-layer")).not.toBeInTheDocument(),
+    );
+
+    fireEvent.click(within(dialog).getByRole("button", { name: /霓虹网页/u }));
+    await waitFor(() =>
+      expect(setDynamicWallpaper).toHaveBeenLastCalledWith({ id: "workshop:1002" }),
+    );
+    const iframe = (await screen.findByTestId("dynamic-wallpaper-layer")).querySelector("iframe");
+    expect(iframe).toHaveAttribute("src", "dnf-wallpaper://project/workshop%3A1002/index.html");
+    expect(iframe).toHaveAttribute("sandbox", "allow-scripts allow-same-origin");
+  });
+
+  it("pages dynamic wallpapers twenty per page with previous and next controls", async () => {
+    const api = createFakeApi(WORKSPACE_SNAPSHOT);
+    const items = Array.from({ length: 25 }, (_, index) => ({
+      id: `workshop:${5000 + index}`,
+      title: `分页壁纸 ${String(index + 1).padStart(2, "0")}`,
+      type: "video" as const,
+      embeddable: true,
+      previewUrl: null,
+    }));
+    const listDynamicWallpapers = vi.fn(async () => ({
+      ok: true as const,
+      value: { installed: true, items },
+    }));
+    render(<App api={{ ...api, listDynamicWallpapers }} />);
+    fireEvent.click(await screen.findByRole("button", { name: "调整外观" }));
+    const dialog = screen.getByRole("dialog", { name: "调整外观" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "wallpaper" }));
+
+    await waitFor(() =>
+      expect(dialog.querySelectorAll(".appearance-dynamic-card")).toHaveLength(20),
+    );
+    expect(within(dialog).getByText("第 1 / 2 页 · 共 25 个")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "上一页" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "下一页" })).toBeEnabled();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "下一页" }));
+    expect(dialog.querySelectorAll(".appearance-dynamic-card")).toHaveLength(5);
+    expect(within(dialog).getByText("第 2 / 2 页 · 共 25 个")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "下一页" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "分页壁纸 21（视频）" })).toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole("button", { name: "分页壁纸 01（视频）" }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "上一页" }));
+    expect(dialog.querySelectorAll(".appearance-dynamic-card")).toHaveLength(20);
+    expect(within(dialog).getByRole("button", { name: "分页壁纸 01（视频）" })).toBeInTheDocument();
+  });
+
+  it("keeps dynamic and static wallpaper adjustment parameters separate", async () => {
+    const api = createFakeApi(WORKSPACE_SNAPSHOT);
+    const update = vi.fn(api.updateAppearance);
+    render(<App api={{ ...api, updateAppearance: update }} />);
+    fireEvent.click(await screen.findByRole("button", { name: "调整外观" }));
+    const dialog = screen.getByRole("dialog", { name: "调整外观" });
+    expect(document.documentElement.style.getPropertyValue("--dynamic-wallpaper-offset-x")).toBe(
+      "0%",
+    );
+
+    fireEvent.change(within(dialog).getByRole("slider", { name: /^透明度/u }), {
+      target: { value: "70" },
+    });
+    await waitFor(() =>
+      expect(update).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          opacity: 70,
+          dynamicWallpaper: expect.objectContaining({ opacity: 50 }),
+        }),
+      ),
+    );
+    await waitFor(() =>
+      expect(document.documentElement.style.getPropertyValue("--wallpaper-opacity")).toBe("0.7"),
+    );
+    expect(document.documentElement.style.getPropertyValue("--dynamic-wallpaper-opacity")).toBe(
+      "0.5",
+    );
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "wallpaper" }));
+    const dynamicPanel = within(dialog).getByRole("region", { name: "wallpaper" });
+    await within(dynamicPanel).findByRole("button", { name: /星空视频/u });
+    expect(within(dynamicPanel).getAllByRole("slider")).toHaveLength(8);
+
+    fireEvent.change(within(dynamicPanel).getByRole("slider", { name: /^透明度/u }), {
+      target: { value: "20" },
+    });
+    await waitFor(() =>
+      expect(update).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          opacity: 70,
+          dynamicWallpaper: expect.objectContaining({ opacity: 20 }),
+        }),
+      ),
+    );
+    await waitFor(() =>
+      expect(document.documentElement.style.getPropertyValue("--dynamic-wallpaper-opacity")).toBe(
+        "0.2",
+      ),
+    );
+    expect(document.documentElement.style.getPropertyValue("--wallpaper-opacity")).toBe("0.7");
+
+    fireEvent.click(within(dynamicPanel).getByRole("button", { name: "恢复默认" }));
+    await waitFor(() =>
+      expect(update).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          opacity: 70,
+          dynamicWallpaper: expect.objectContaining({ opacity: 50 }),
+        }),
+      ),
+    );
+    expect(document.documentElement.style.getPropertyValue("--wallpaper-opacity")).toBe("0.7");
   });
 
   it("persists a selected theme and restores wallpaper defaults", async () => {
@@ -561,9 +727,7 @@ describe("appearance settings", () => {
     await waitFor(() => expect(document.documentElement.dataset["theme"]).toBe("halo"));
     fireEvent.click(appearanceButton as HTMLElement);
     const appearanceDialog = screen.getByRole("dialog");
-    const appearanceTabs =
-      appearanceDialog.querySelectorAll<HTMLButtonElement>(".appearance-nav-button");
-    fireEvent.click(appearanceTabs[2] as HTMLButtonElement);
+    fireEvent.click(within(appearanceDialog).getByRole("button", { name: "字体外观" }));
 
     const picker = screen.getByTestId("navigation-font-color-picker");
     const colorInput = picker.querySelector<HTMLInputElement>('input[type="text"]');
@@ -667,7 +831,7 @@ describe("appearance settings", () => {
       expect(update).toHaveBeenLastCalledWith(expect.objectContaining({ theme: "high-contrast" })),
     );
 
-    fireEvent.click(appearanceTabs[2] as HTMLButtonElement);
+    fireEvent.click(within(appearanceDialog).getByRole("button", { name: "字体外观" }));
     const colorInput = appearanceDialog.querySelector<HTMLInputElement>('input[type="text"]');
     expect(colorInput).not.toBeNull();
     fireEvent.change(colorInput as HTMLInputElement, { target: { value: "#101010" } });

@@ -19,6 +19,7 @@ import { createPresetStateStore } from "../core/presets/preset-state";
 import { createPreviewService } from "../core/previews/preview-service";
 import { createPreviewStateStore } from "../core/previews/preview-state";
 import { createRecycleService } from "../core/recycle/recycle-service";
+import type { WallpaperEngineCatalog } from "../core/wallpapers/wallpaper-engine-catalog";
 import { createWallpaperService } from "../core/wallpapers/wallpaper-service";
 import { createWallpaperStateStore } from "../core/wallpapers/wallpaper-state";
 import { IPC_CHANNELS } from "../shared/ipc-contracts";
@@ -45,6 +46,7 @@ export type DesktopRuntime = {
   readonly previewAssets: ReturnType<typeof createManagedImageAssets>;
   readonly previews: ReturnType<typeof createPreviewService>;
   readonly wallpaper: ReturnType<typeof createWallpaperService>;
+  readonly wallpaperEngine: WallpaperEngineCatalog;
   readonly recycle: ReturnType<typeof createRecycleService>;
   readonly categoryOrder: ReturnType<typeof createCategoryOrderService>;
   readonly categoryStyle: ReturnType<typeof createCategoryStyleService>;
@@ -64,6 +66,7 @@ type DesktopRuntimeOptions = {
   readonly window: BrowserWindow;
   readonly paths: AppPaths;
   readonly defaultLibraryRoot: LibraryRoot;
+  readonly wallpaperEngine: WallpaperEngineCatalog;
   readonly onPatchLibraryChanged?: ((setting: string) => Promise<void>) | undefined;
 };
 
@@ -71,6 +74,7 @@ export async function createDesktopRuntime({
   window,
   paths,
   defaultLibraryRoot,
+  wallpaperEngine,
   onPatchLibraryChanged,
 }: DesktopRuntimeOptions): Promise<DesktopRuntime> {
   await Promise.all([
@@ -200,6 +204,7 @@ export async function createDesktopRuntime({
     previewAssets,
     previews,
     wallpaper,
+    wallpaperEngine,
     recycle,
     categoryOrder,
     categoryStyle,

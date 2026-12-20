@@ -49,8 +49,8 @@ export function emptyInstallationState(): InstallationState {
 
 const HexColorSchema = z.string().regex(/^#[A-Fa-f0-9]{6}(?:[A-Fa-f0-9]{2})?$/u);
 
-const AppearanceSettingsValueSchema = z.object({
-  theme: z.union([z.literal("halo"), z.literal("glass"), z.literal("high-contrast")]),
+/** 壁纸微调参数：静态壁纸与动态壁纸各存一套，互不影响。 */
+export const WallpaperControlSettingsSchema = z.object({
   temperature: z.number().min(-100).max(100),
   saturation: z.number().min(0).max(200),
   contrast: z.number().min(0).max(200),
@@ -59,35 +59,9 @@ const AppearanceSettingsValueSchema = z.object({
   blur: z.number().min(0).max(40),
   positionX: z.number().min(0).max(100),
   positionY: z.number().min(0).max(100),
-  categoryTextColor: HexColorSchema,
-  selectedTint: HexColorSchema,
-  navigationFontColor: HexColorSchema.default("#F2F4F8FF"),
-  patchCardFontColor: HexColorSchema.default("#F2F4F8FF"),
 });
 
-export const AppearanceSettingsSchema = z.preprocess((value) => {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
-  const legacy = value as Record<string, unknown>;
-  return {
-    ...legacy,
-    navigationFontColor: legacy["navigationFontColor"] ?? legacy["fontColor"],
-    patchCardFontColor: legacy["patchCardFontColor"] ?? legacy["fontColor"],
-  };
-}, AppearanceSettingsValueSchema);
-
-export type AppearanceSettings = z.infer<typeof AppearanceSettingsSchema>;
-
-type WallpaperControlSettings = Pick<
-  AppearanceSettings,
-  | "temperature"
-  | "saturation"
-  | "contrast"
-  | "scale"
-  | "opacity"
-  | "blur"
-  | "positionX"
-  | "positionY"
->;
+export type WallpaperControlSettings = z.infer<typeof WallpaperControlSettingsSchema>;
 
 export function defaultWallpaperControls(): WallpaperControlSettings {
   return {
@@ -102,14 +76,49 @@ export function defaultWallpaperControls(): WallpaperControlSettings {
   };
 }
 
+const AppearanceSettingsValueSchema = z.object({
+  theme: z.union([z.literal("halo"), z.literal("glass"), z.literal("high-contrast")]),
+  temperature: z.number().min(-100).max(100),
+  saturation: z.number().min(0).max(200),
+  contrast: z.number().min(0).max(200),
+  scale: z.number().min(50).max(200),
+  opacity: z.number().min(0).max(100),
+  blur: z.number().min(0).max(40),
+  positionX: z.number().min(0).max(100),
+  positionY: z.number().min(0).max(100),
+  dynamicWallpaper: WallpaperControlSettingsSchema,
+  categoryTextColor: HexColorSchema,
+  selectedTint: HexColorSchema,
+  navigationFontColor: HexColorSchema.default("#F2F4F8FF"),
+  patchCardFontColor: HexColorSchema.default("#F2F4F8FF"),
+});
+
+export const AppearanceSettingsSchema = z.preprocess((value) => {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
+  const legacy = value as Record<string, unknown>;
+  return {
+    ...legacy,
+    dynamicWallpaper: legacy["dynamicWallpaper"] ?? defaultWallpaperControls(),
+    navigationFontColor: legacy["navigationFontColor"] ?? legacy["fontColor"],
+    patchCardFontColor: legacy["patchCardFontColor"] ?? legacy["fontColor"],
+  };
+}, AppearanceSettingsValueSchema);
+
+export type AppearanceSettings = z.infer<typeof AppearanceSettingsSchema>;
+
 export function resetWallpaperControls(appearance: AppearanceSettings): AppearanceSettings {
   return { ...appearance, ...defaultWallpaperControls() };
+}
+
+export function resetDynamicWallpaperControls(appearance: AppearanceSettings): AppearanceSettings {
+  return { ...appearance, dynamicWallpaper: defaultWallpaperControls() };
 }
 
 export function defaultAppearanceSettings(): AppearanceSettings {
   return {
     theme: "halo",
     ...defaultWallpaperControls(),
+    dynamicWallpaper: defaultWallpaperControls(),
     categoryTextColor: "#9AA0AE",
     selectedTint: "#5B6BFF",
     navigationFontColor: "#F2F4F8FF",
@@ -217,13 +226,21 @@ export const WallpaperStateSchema = z
       WallpaperSlotSchema,
     ]),
     activeSlot: WallpaperSlotIndexSchema.nullable(),
+    /** 当前启用的 Wallpaper Engine 动态壁纸项目 id；与 activeSlot 互斥。 */
+    dynamicId: z.string().min(1).nullable().default(null),
   })
-  .refine((state) => state.activeSlot === null || state.slots[state.activeSlot] !== null);
+  .refine((state) => state.activeSlot === null || state.slots[state.activeSlot] !== null)
+  .refine((state) => state.activeSlot === null || state.dynamicId === null);
 
 export type WallpaperState = z.infer<typeof WallpaperStateSchema>;
 
 export function emptyWallpaperState(): WallpaperState {
-  return { formatVersion: 1, slots: [null, null, null, null, null], activeSlot: null };
+  return {
+    formatVersion: 1,
+    slots: [null, null, null, null, null],
+    activeSlot: null,
+    dynamicId: null,
+  };
 }
 
 export const CategoryOrderStateSchema = z.object({

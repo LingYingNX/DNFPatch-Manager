@@ -114,6 +114,36 @@ describe("wallpaper service", () => {
     });
   });
 
+  it("switches between static and dynamic wallpapers, keeping them mutually exclusive", async () => {
+    const fixture = await createFixture();
+    await writeFile(fixture.source, "wallpaper");
+    const service = createService(fixture, [firstId]);
+    await service.import({ slot: 0, sourcePath: fixture.source });
+    await service.activate(0);
+
+    expect(await service.setDynamic("workshop:1001")).toEqual({
+      ok: true,
+      value: { dynamicId: "workshop:1001" },
+    });
+    expect(await readWallpaperState(createWallpaperStateStore(fixture.stateFile))).toMatchObject({
+      ok: true,
+      value: { activeSlot: null, dynamicId: "workshop:1001" },
+    });
+
+    expect(await service.activate(0)).toEqual({ ok: true, value: { activeSlot: 0 } });
+    expect(await readWallpaperState(createWallpaperStateStore(fixture.stateFile))).toMatchObject({
+      ok: true,
+      value: { activeSlot: 0, dynamicId: null },
+    });
+
+    await service.setDynamic("workshop:1002");
+    expect(await service.setDynamic(null)).toEqual({ ok: true, value: { dynamicId: null } });
+    expect(await readWallpaperState(createWallpaperStateStore(fixture.stateFile))).toMatchObject({
+      ok: true,
+      value: { activeSlot: null, dynamicId: null },
+    });
+  });
+
   it("deletes a slot and clears it when active", async () => {
     const fixture = await createFixture();
     await writeFile(fixture.source, "wallpaper");

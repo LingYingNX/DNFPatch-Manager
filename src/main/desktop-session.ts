@@ -1,4 +1,5 @@
 import type { BrowserWindow } from "electron";
+import type { WallpaperEngineCatalog } from "../core/wallpapers/wallpaper-engine-catalog";
 import { IPC_CHANNELS } from "../shared/ipc-contracts";
 import { type AppPaths, applyLibraryDirectory } from "./app-paths";
 import { createDesktopRuntime, type DesktopRuntime } from "./desktop-runtime";
@@ -10,6 +11,7 @@ type DesktopSessionOptions = {
   readonly basePaths: AppPaths;
   readonly initialPaths: AppPaths;
   readonly isPackaged: boolean;
+  readonly wallpaperEngine: WallpaperEngineCatalog;
 };
 
 export type DesktopSession = {
@@ -22,6 +24,7 @@ export async function createDesktopSession({
   basePaths,
   initialPaths,
   isPackaged,
+  wallpaperEngine,
 }: DesktopSessionOptions): Promise<DesktopSession> {
   let runtime: DesktopRuntime | null = null;
   let switchQueue: Promise<void> = Promise.resolve();
@@ -31,6 +34,7 @@ export async function createDesktopSession({
       defaultLibraryRoot: basePaths.libraryRoot,
       onPatchLibraryChanged: switchLibrary,
       paths: nextPaths,
+      wallpaperEngine,
       window,
     });
     try {
