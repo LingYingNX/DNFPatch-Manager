@@ -708,7 +708,8 @@
   min-width: 0;
   min-height: 0;
   flex-direction: column;
-  padding: 10px 14px;
+  /* 左右留白取原 14px 的一半，让内容更贴近导航分隔线与对话框右边缘；上下保持 10px。 */
+  padding: 10px 7px;
   overflow: hidden;
   /* 三个页签统一去框：只靠导航与内容之间那一根竖线分隔，不再用方框包住面板 */
   border: 0;
@@ -737,7 +738,7 @@
 
 .appearance-font-panel {
   position: relative;
-  padding: 8px 12px;
+  padding: 8px 6px;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -1254,10 +1255,6 @@
     rgb(var(--scrollbar-thumb-mid-rgb)),
     rgb(var(--scrollbar-thumb-end-rgb))
   );
-}
-
-.appearance-dynamic-panel {
-  padding: 10px 14px;
 }
 
 .appearance-dynamic-empty {
