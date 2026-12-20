@@ -79,9 +79,10 @@ describe("desktop session", () => {
       initialPaths: basePaths,
       isPackaged: false,
       wallpaperEngine: {
-        ensureLoaded: async () => ({ installed: false, projects: [] }),
-        scan: async () => ({ installed: false, projects: [] }),
+        ensureLoaded: async () => ({ configured: false, directory: null, projects: [] }),
+        scan: async () => ({ configured: false, directory: null, projects: [] }),
         getProject: async () => undefined,
+        invalidate: () => {},
       },
       window,
     });

@@ -191,6 +191,7 @@ export function SettingsDialog(props: Props): React.JSX.Element {
   const [section, setSection] = useState<SettingsSection>("general");
   const game = useDirectoryDraft(props.directorySettings.gameDirectory);
   const patchLibrary = useDirectoryDraft(props.directorySettings.patchLibraryDirectory, true);
+  const wallpaperEngine = useDirectoryDraft(props.directorySettings.wallpaperEngineDirectory, true);
   const update = props.update;
   const showProgressBar = update.phase === "downloading" || update.phase === "downloaded";
   const progressValue =
@@ -271,6 +272,50 @@ export function SettingsDialog(props: Props): React.JSX.Element {
                         if (selectedDirectory !== null) game.setDraft(selectedDirectory);
                       }}
                       title="浏览游戏目录"
+                    >
+                      浏览
+                    </CommandButton>
+                  </div>
+                </section>
+                <section className="settings-detail-section">
+                  <div className="settings-detail-heading">
+                    <h3>Wallpaper Engine 目录</h3>
+                    <p>
+                      选择 Wallpaper Engine 安装目录、创意工坊 431960
+                      目录或壁纸项目文件夹；留空则不显示动态壁纸。
+                    </p>
+                  </div>
+                  <div className="settings-path-row">
+                    <input
+                      aria-label="Wallpaper Engine 目录"
+                      className="settings-path-input"
+                      disabled={props.directorySettings.wallpaperEngineDirectory.busy}
+                      id="wallpaper-engine-directory"
+                      onBlur={wallpaperEngine.commit}
+                      onChange={(event) => wallpaperEngine.setDraft(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          wallpaperEngine.commit();
+                        }
+                      }}
+                      placeholder="请输入或粘贴 Wallpaper Engine 目录"
+                      spellCheck={false}
+                      type="text"
+                      value={wallpaperEngine.draft}
+                    />
+                    <CommandButton
+                      aria-label="浏览 Wallpaper Engine 目录"
+                      className="settings-browse-button"
+                      disabled={props.directorySettings.wallpaperEngineDirectory.busy}
+                      icon={<Folder size={16} />}
+                      loading={props.directorySettings.wallpaperEngineDirectory.busy}
+                      onClick={async () => {
+                        const selectedDirectory =
+                          await props.directorySettings.wallpaperEngineDirectory.select();
+                        if (selectedDirectory !== null) wallpaperEngine.setDraft(selectedDirectory);
+                      }}
+                      title="浏览 Wallpaper Engine 目录"
                     >
                       浏览
                     </CommandButton>

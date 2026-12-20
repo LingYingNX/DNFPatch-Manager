@@ -4,7 +4,6 @@ import {
   classifyWallpaperEngineType,
   isEmbeddableWallpaperProject,
   isWallpaperEntryFile,
-  parseSteamLibraryFolders,
   parseWallpaperEngineProjectJson,
   resolveWallpaperFilePath,
   resolveWallpaperProtocolUrl,
@@ -15,31 +14,6 @@ import {
 import { WALLPAPER_SCHEME } from "../../src/shared/wallpaper-scheme";
 
 describe("wallpaper engine metadata parsing", () => {
-  it("reads library paths from new and legacy libraryfolders.vdf formats", () => {
-    const modern = `"libraryfolders"
-{
-  "0"
-  {
-    "path" "D:\\\\Steam"
-    "label" ""
-  }
-  "1"
-  {
-    "path" "E:\\\\SteamLibrary"
-  }
-}`;
-    expect(parseSteamLibraryFolders(modern)).toEqual(["D:\\Steam", "E:\\SteamLibrary"]);
-
-    const legacy = `"LibraryFolders"
-{
-  "TimeNextStatsReport" "12345"
-  "ContentStatsID" "-1"
-  "1" "D:\\\\SteamLibrary"
-  "2" "E:\\\\Games"
-}`;
-    expect(parseSteamLibraryFolders(legacy)).toEqual(["D:\\SteamLibrary", "E:\\Games"]);
-  });
-
   it("parses project.json and skips presets or invalid files", () => {
     expect(
       parseWallpaperEngineProjectJson(

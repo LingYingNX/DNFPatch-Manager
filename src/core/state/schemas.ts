@@ -130,6 +130,8 @@ export const AppSettingsSchema = z.object({
   formatVersion: z.literal(1),
   gameDirectory: z.string().min(1).nullable(),
   patchLibraryDirectory: z.string().max(32767).nullable().default(null),
+  /** 用户手动指定的 Wallpaper Engine 位置（安装目录、创意工坊 431960 或壁纸项目文件夹）。 */
+  wallpaperEngineDirectory: z.string().max(32767).nullable().default(null),
   appearance: AppearanceSettingsSchema.default(defaultAppearanceSettings()),
 });
 
@@ -140,6 +142,7 @@ export function defaultAppSettings(): AppSettings {
     formatVersion: 1,
     gameDirectory: null,
     patchLibraryDirectory: null,
+    wallpaperEngineDirectory: null,
     appearance: defaultAppearanceSettings(),
   };
 }

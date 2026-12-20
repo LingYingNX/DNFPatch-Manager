@@ -92,6 +92,9 @@ export const SetGameDirectoryRequestSchema = z.object({
 export const SetPatchLibraryDirectoryRequestSchema = z.object({
   patchLibraryDirectory: z.string().trim().max(32767),
 });
+export const SetWallpaperEngineDirectoryRequestSchema = z.object({
+  wallpaperEngineDirectory: z.string().trim().max(32767),
+});
 export const OpenExternalUrlRequestSchema = z.object({
   url: z.union([
     z.literal("https://afdian.com/a/naixu"),
@@ -311,6 +314,9 @@ export const IPC_CHANNELS = {
   getGameDirectory: "installation:get-game-directory",
   selectGameDirectory: "installation:select-game-directory",
   setGameDirectory: "installation:set-game-directory",
+  getWallpaperEngineDirectory: "appearance:get-wallpaper-engine-directory",
+  selectWallpaperEngineDirectory: "appearance:select-wallpaper-engine-directory",
+  setWallpaperEngineDirectory: "appearance:set-wallpaper-engine-directory",
   getPatchLibraryDirectory: "library:get-patch-directory",
   selectPatchLibraryDirectory: "library:select-patch-directory",
   setPatchLibraryDirectory: "library:set-patch-directory",
@@ -453,6 +459,15 @@ export type DnfApi = {
   readonly setPatchLibraryDirectory: (
     request: z.input<typeof SetPatchLibraryDirectoryRequestSchema>,
   ) => Promise<ApiResult<{ readonly patchLibraryDirectory: string }>>;
+  readonly getWallpaperEngineDirectory: () => Promise<
+    ApiResult<{ readonly wallpaperEngineDirectory: string | null }>
+  >;
+  readonly selectWallpaperEngineDirectory: () => Promise<
+    ApiResult<{ readonly wallpaperEngineDirectory: string | null }>
+  >;
+  readonly setWallpaperEngineDirectory: (
+    request: z.input<typeof SetWallpaperEngineDirectoryRequestSchema>,
+  ) => Promise<ApiResult<{ readonly wallpaperEngineDirectory: string | null }>>;
   readonly openExternalUrl: (
     request: z.input<typeof OpenExternalUrlRequestSchema>,
   ) => Promise<ApiResult<null>>;

@@ -16,7 +16,7 @@ Electron 主进程、预加载桥、渲染进程 React UI 与共享类型。补�
 | `src/main/desktop-session.ts` | 当前库的启动、切换、handler 重注册与 runtime dispose |
 | `src/main/ipc/directory-settings-ipc.ts` | `AppSettingsBinding` 与游戏目录/补丁资源库目录的 validate、in-use guard、persist |
 | `src/main/library-schemes.ts` | 自定义 scheme（`dnf-asset:` / `dnf-library:` / `dnf-wallpaper:`）与特权声明，须与 `renderer/index.html` 的 CSP 同源 |
-| `src/main/wallpaper-engine-protocol.ts` | `dnf-wallpaper:` 协议：只服务已扫描 Wallpaper Engine 项目目录内的预览图、视频与网页壁纸资源 |
+| `src/main/wallpaper-engine-protocol.ts` | `dnf-wallpaper:` 协议：只服务已扫描 Wallpaper Engine 项目目录内的预览图、视频与网页壁纸资源；扫描根来自设置里手动指定的 `wallpaperEngineDirectory`（不自动探测 Steam） |
 | `src/main/library/video-preview-generator.ts` | BK2 预览生成：探测本机外部转换器，产出同名 JPG 封面与 MP4 |
 | `src/preload/` | `contextBridge` 暴露给渲染进程的 `DnfApi` |
 | `src/renderer/` | React 界面（`components/`、`styles/`、`workspace/`） |

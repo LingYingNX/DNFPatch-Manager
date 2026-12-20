@@ -147,7 +147,8 @@ export function registerAppearanceIpc(deps: Dependencies): void {
       return {
         ok: true,
         value: {
-          installed: snapshot.installed,
+          installed: snapshot.projects.length > 0,
+          configured: snapshot.configured,
           items: snapshot.projects.filter(isEmbeddableWallpaperProject).map(listItemDto),
         },
       };

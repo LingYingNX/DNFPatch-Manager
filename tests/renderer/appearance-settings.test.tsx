@@ -541,7 +541,7 @@ describe("appearance settings", () => {
     }));
     const listDynamicWallpapers = vi.fn(async () => ({
       ok: true as const,
-      value: { installed: true, items },
+      value: { installed: true, configured: true, items },
     }));
     render(<App api={{ ...api, listDynamicWallpapers }} />);
     fireEvent.click(await screen.findByRole("button", { name: "调整外观" }));

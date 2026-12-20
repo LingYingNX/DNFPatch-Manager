@@ -6,6 +6,7 @@ import {
   readAppSettings,
   withGameDirectory,
   withPatchLibraryDirectory,
+  withWallpaperEngineDirectory,
 } from "../../core/appearance/appearance-settings";
 import type { AsyncMutex } from "../../core/concurrency/async-mutex";
 import type { VirtualGroupService } from "../../core/groups/group-service";
@@ -21,6 +22,7 @@ import {
   IPC_CHANNELS,
   SetGameDirectoryRequestSchema,
   SetPatchLibraryDirectoryRequestSchema,
+  SetWallpaperEngineDirectoryRequestSchema,
 } from "../../shared/ipc-contracts";
 import { pathKey } from "../../shared/path-key";
 import { type AppPaths, type LibraryRoot, parseGameRoot, parseLibraryRoot } from "../app-paths";
@@ -43,6 +45,8 @@ export type DirectorySettingsIpcOptions = {
   readonly groups: VirtualGroupService;
   readonly defaultLibraryRoot: LibraryRoot;
   readonly onPatchLibraryChanged?: ((setting: string) => Promise<void>) | undefined;
+  /** 用户改 Wallpaper Engine 目录后，通知壁纸目录缓存失效。 */
+  readonly onWallpaperEngineDirectoryChanged?: (() => void) | undefined;
 };
 
 /** 游戏根目录下必须存在的子目录：贴图、音效与视频补丁的落盘位置。 */
@@ -76,6 +80,7 @@ export async function registerDirectorySettingsIpc({
   groups,
   defaultLibraryRoot,
   onPatchLibraryChanged,
+  onWallpaperEngineDirectoryChanged,
 }: DirectorySettingsIpcOptions): Promise<AppSettingsBinding> {
   const store = createAppSettingsStore(win32.join(paths.dataRoot, "settings.json"));
   const installationStore = createInstallationStateStore(
@@ -136,6 +141,27 @@ export async function registerDirectorySettingsIpc({
       return saved.ok ? currentGameDirectory() : saved;
     });
 
+  const currentWallpaperEngineDirectory = (): ApiResult<{
+    readonly wallpaperEngineDirectory: string | null;
+  }> =>
+    state.ok
+      ? {
+          ok: true,
+          value: { wallpaperEngineDirectory: state.value.wallpaperEngineDirectory },
+        }
+      : { ok: false, error: apiError(state.error.code) };
+
+  const persistWallpaperEngineDirectory = async (
+    nextDirectory: string | null,
+  ): Promise<ApiResult<{ readonly wallpaperEngineDirectory: string | null }>> =>
+    mutationMutex.runExclusive(async () => {
+      if (!state.ok) return currentWallpaperEngineDirectory();
+      const saved = await saveSettings(withWallpaperEngineDirectory(state.value, nextDirectory));
+      if (!saved.ok) return saved;
+      onWallpaperEngineDirectoryChanged?.();
+      return { ok: true, value: { wallpaperEngineDirectory: nextDirectory } };
+    });
+
   const persistPatchLibraryDirectory = async (
     nextDirectory: string,
   ): Promise<ApiResult<{ readonly patchLibraryDirectory: string }>> =>
@@ -191,6 +217,35 @@ export async function registerDirectorySettingsIpc({
       return { ok: false, error: apiError("GAME_ROOT_MISSING") };
     }
     return persistGameDirectory(nextDirectory);
+  });
+
+  ipcMain.removeHandler(IPC_CHANNELS.getWallpaperEngineDirectory);
+  ipcMain.handle(IPC_CHANNELS.getWallpaperEngineDirectory, async () =>
+    currentWallpaperEngineDirectory(),
+  );
+
+  ipcMain.removeHandler(IPC_CHANNELS.selectWallpaperEngineDirectory);
+  ipcMain.handle(IPC_CHANNELS.selectWallpaperEngineDirectory, async () => {
+    const selection = await dialog.showOpenDialog(window, { properties: ["openDirectory"] });
+    if (selection.canceled) return currentWallpaperEngineDirectory();
+    const selected = selection.filePaths[0];
+    if (selected === undefined) return { ok: false, error: apiError("INVALID_INPUT") };
+    const resolved = await resolveExistingDirectory(selected);
+    return resolved === null
+      ? { ok: false, error: apiError("WALLPAPER_ENGINE_DIRECTORY_INVALID") }
+      : persistWallpaperEngineDirectory(resolved);
+  });
+
+  ipcMain.removeHandler(IPC_CHANNELS.setWallpaperEngineDirectory);
+  ipcMain.handle(IPC_CHANNELS.setWallpaperEngineDirectory, async (_event, input: unknown) => {
+    const parsed = SetWallpaperEngineDirectoryRequestSchema.safeParse(input);
+    if (!parsed.success) return { ok: false, error: apiError("INVALID_INPUT") };
+    const requested = parsed.data.wallpaperEngineDirectory.trim();
+    if (requested.length === 0) return persistWallpaperEngineDirectory(null);
+    const resolved = await resolveExistingDirectory(requested);
+    return resolved === null
+      ? { ok: false, error: apiError("WALLPAPER_ENGINE_DIRECTORY_INVALID") }
+      : persistWallpaperEngineDirectory(resolved);
   });
 
   ipcMain.removeHandler(IPC_CHANNELS.getPatchLibraryDirectory);

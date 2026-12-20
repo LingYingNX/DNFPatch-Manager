@@ -631,8 +631,12 @@ function DynamicWallpaperPanel({
         </p>
       );
     }
-    if (!list.installed) {
-      return <p className="appearance-dynamic-empty">未检测到 Wallpaper Engine 安装。</p>;
+    if (!list.configured) {
+      return (
+        <p className="appearance-dynamic-empty">
+          请先在「设置 → 常规设置」里指定 Wallpaper Engine 目录。
+        </p>
+      );
     }
     // 只能在 Wallpaper Engine 里播放的壁纸（场景类等）不在此处展示。
     const items = list.items.filter((item) => item.embeddable);

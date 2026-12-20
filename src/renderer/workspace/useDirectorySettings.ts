@@ -14,6 +14,7 @@ export type DirectorySettings = {
   readonly gameDirectory: DirectorySetting;
   readonly notice: Notice | null;
   readonly patchLibraryDirectory: DirectorySetting;
+  readonly wallpaperEngineDirectory: DirectorySetting;
 };
 
 type DirectoryMessages = {
@@ -55,6 +56,12 @@ const PATCH_MESSAGES: DirectoryMessages = {
   save: "保存补丁资源库目录失败",
   select: "选择补丁资源库目录失败。",
 };
+const WALLPAPER_ENGINE_MESSAGES: DirectoryMessages = {
+  empty: "请输入 Wallpaper Engine 目录",
+  load: "读取 Wallpaper Engine 目录失败。",
+  save: "保存 Wallpaper Engine 目录失败",
+  select: "选择 Wallpaper Engine 目录失败。",
+};
 
 const loadGameDirectory: DirectoryLoad = async (client) => {
   const result = await client.getGameDirectory();
@@ -79,6 +86,18 @@ const savePatchLibraryDirectory: DirectorySave = async (client, value) => {
 const selectPatchLibraryDirectory: DirectorySelect = async (client) => {
   const result = await client.selectPatchLibraryDirectory();
   return result.ok ? { ok: true, value: result.value.patchLibraryDirectory } : result;
+};
+const loadWallpaperEngineDirectory: DirectoryLoad = async (client) => {
+  const result = await client.getWallpaperEngineDirectory();
+  return result.ok ? { ok: true, value: result.value.wallpaperEngineDirectory } : result;
+};
+const saveWallpaperEngineDirectory: DirectorySave = async (client, value) => {
+  const result = await client.setWallpaperEngineDirectory({ wallpaperEngineDirectory: value });
+  return result.ok ? { ok: true, value: result.value.wallpaperEngineDirectory } : result;
+};
+const selectWallpaperEngineDirectory: DirectorySelect = async (client) => {
+  const result = await client.selectWallpaperEngineDirectory();
+  return result.ok ? { ok: true, value: result.value.wallpaperEngineDirectory } : result;
 };
 
 function useDirectorySetting(
@@ -194,10 +213,19 @@ export function useDirectorySettings(client: DnfApi | undefined): DirectorySetti
     PATCH_MESSAGES,
     true,
   );
+  const wallpaperEngine = useDirectorySetting(
+    client,
+    loadWallpaperEngineDirectory,
+    saveWallpaperEngineDirectory,
+    selectWallpaperEngineDirectory,
+    WALLPAPER_ENGINE_MESSAGES,
+    true,
+  );
   const clearNotice = useCallback(() => {
     game.clearNotice();
     patchLibrary.clearNotice();
-  }, [game.clearNotice, patchLibrary.clearNotice]);
+    wallpaperEngine.clearNotice();
+  }, [game.clearNotice, patchLibrary.clearNotice, wallpaperEngine.clearNotice]);
 
   return {
     clearNotice,
@@ -207,12 +235,18 @@ export function useDirectorySettings(client: DnfApi | undefined): DirectorySetti
       select: game.select,
       value: game.value,
     },
-    notice: game.notice ?? patchLibrary.notice,
+    notice: game.notice ?? patchLibrary.notice ?? wallpaperEngine.notice,
     patchLibraryDirectory: {
       busy: patchLibrary.busy,
       save: patchLibrary.save,
       select: patchLibrary.select,
       value: patchLibrary.value,
+    },
+    wallpaperEngineDirectory: {
+      busy: wallpaperEngine.busy,
+      save: wallpaperEngine.save,
+      select: wallpaperEngine.select,
+      value: wallpaperEngine.value,
     },
   };
 }

@@ -159,6 +159,7 @@ export async function createDesktopRuntime({
     defaultLibraryRoot,
     mutationMutex,
     onPatchLibraryChanged,
+    onWallpaperEngineDirectoryChanged: () => wallpaperEngine.invalidate(),
     paths,
     groups,
     window,

@@ -5,7 +5,6 @@ import { createWallpaperEngineCatalog } from "../core/wallpapers/wallpaper-engin
 import { applyLibraryDirectory, resolveRuntimeAppPaths } from "./app-paths";
 import { createDesktopSession } from "./desktop-session";
 import { registerManagedAssetProtocol } from "./managed-asset-protocol";
-import { readSteamInstallPaths } from "./steam-paths";
 import { registerWallpaperEngineProtocol } from "./wallpaper-engine-protocol";
 import { recoverWindowPosition } from "./window-placement";
 
@@ -82,7 +81,12 @@ if (!hasSingleInstanceLock) {
     app.setPath("sessionData", join(electronDataRoot, "session"));
     registerManagedAssetProtocol(paths);
     const wallpaperEngine = createWallpaperEngineCatalog({
-      readSteamPaths: readSteamInstallPaths,
+      readDirectory: async () => {
+        const current = await readAppSettings(
+          createAppSettingsStore(join(paths.dataRoot, "settings.json")),
+        );
+        return current.ok ? current.value.wallpaperEngineDirectory : null;
+      },
     });
     registerWallpaperEngineProtocol(wallpaperEngine);
 

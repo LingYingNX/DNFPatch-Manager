@@ -3,9 +3,8 @@ import { isPathWithin } from "../../shared/path-key";
 import { isSafeRelativePath } from "../../shared/relative-path-guard";
 import { err, ok, type Result } from "../../shared/result";
 import { WALLPAPER_SCHEME } from "../../shared/wallpaper-scheme";
-import { normalizedPathKey } from "../paths/relative-path";
 
-export type WallpaperEngineSource = "workshop" | "default" | "my";
+export type WallpaperEngineSource = "workshop" | "default" | "my" | "custom";
 
 export type WallpaperEngineKind = "video" | "web" | "scene" | "other";
 
@@ -39,38 +38,6 @@ export const WALLPAPER_PREVIEW_EXTENSIONS = new Set([
   ".bmp",
 ]);
 
-function unescapeVdfString(value: string): string {
-  return value.replaceAll("\\\\", "\\");
-}
-
-/**
- * 解析 Steam 的 `steamapps/libraryfolders.vdf`，取出所有库目录。
- * 同时兼容新版 `"path" "D:\\SteamLibrary"` 与旧版 `"1" "D:\\SteamLibrary"` 两种写法。
- */
-export function parseSteamLibraryFolders(content: string): readonly string[] {
-  const paths: string[] = [];
-  const seen = new Set<string>();
-  const push = (value: string): void => {
-    const trimmed = value.trim();
-    if (trimmed === "") return;
-    const key = normalizedPathKey(trimmed);
-    if (seen.has(key)) return;
-    seen.add(key);
-    paths.push(trimmed);
-  };
-  for (const match of content.matchAll(/"path"\s+"([^"]*)"/gu)) {
-    const value = match[1];
-    if (value !== undefined) push(unescapeVdfString(value));
-  }
-  if (paths.length > 0) return paths;
-  for (const match of content.matchAll(/^\s*"\d+"\s+"([^"]*)"/gmu)) {
-    const value = match[1];
-    if (value !== undefined && /^[a-z]:[\\/]/iu.test(value)) push(unescapeVdfString(value));
-  }
-  return paths;
-}
-
-/** 解析 Wallpaper Engine 的 `project.json`；预设（preset）与无类型条目返回 null。 */
 export function parseWallpaperEngineProjectJson(
   content: string,
 ): WallpaperEngineProjectJson | null {

@@ -9,6 +9,7 @@ import type { UpdateEvent } from "../../src/shared/update-contracts";
 
 const DYNAMIC_WALLPAPERS: DynamicWallpaperListDto = {
   installed: true,
+  configured: true,
   items: [
     {
       id: "workshop:1001",
@@ -300,6 +301,18 @@ export function createFakeApi(snapshot: CategorySnapshot): DnfApi {
       close: async () => ({ ok: true, value: null }),
       subscribeState: () => () => {},
     },
+    getWallpaperEngineDirectory: async () => ({
+      ok: true,
+      value: { wallpaperEngineDirectory: null },
+    }),
+    selectWallpaperEngineDirectory: async () => ({
+      ok: true,
+      value: { wallpaperEngineDirectory: "D:\\Steam\\steamapps\\workshop\\content\\431960" },
+    }),
+    setWallpaperEngineDirectory: async ({ wallpaperEngineDirectory }) => ({
+      ok: true,
+      value: { wallpaperEngineDirectory: wallpaperEngineDirectory || null },
+    }),
     getRecoveryState: async () => ({ ok: true, value: { readOnly: false, files: [] } }),
     getPreviewState: async () => ({ ok: true, value: { items: [] } }),
     selectItemPreview: async () => ({ ok: true, value: { previewUrl: null } }),

@@ -29,7 +29,10 @@ export const DynamicWallpaperDtoSchema = z.object({
 export type DynamicWallpaperDto = z.infer<typeof DynamicWallpaperDtoSchema>;
 
 export const DynamicWallpaperListDtoSchema = z.object({
+  /** 已指定目录且扫到了壁纸项目。 */
   installed: z.boolean(),
+  /** 用户是否已在设置里指定 Wallpaper Engine 目录。 */
+  configured: z.boolean(),
   items: z.array(DynamicWallpaperDtoSchema),
 });
 export type DynamicWallpaperListDto = z.infer<typeof DynamicWallpaperListDtoSchema>;

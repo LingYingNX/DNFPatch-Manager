@@ -30,3 +30,10 @@ export function withPatchLibraryDirectory(
 ): AppSettings {
   return { ...settings, patchLibraryDirectory };
 }
+
+export function withWallpaperEngineDirectory(
+  settings: AppSettings,
+  wallpaperEngineDirectory: string | null,
+): AppSettings {
+  return { ...settings, wallpaperEngineDirectory };
+}

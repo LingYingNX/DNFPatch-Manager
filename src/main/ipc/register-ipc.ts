@@ -27,7 +27,6 @@ import {
 import { isLibraryPatchPath } from "../../shared/library-patch-extensions";
 import type { AppPaths, LibraryRoot } from "../app-paths";
 import { createDesktopRuntime, type DesktopRuntime } from "../desktop-runtime";
-import { readSteamInstallPaths } from "../steam-paths";
 import { apiError, toApiResult } from "./api-result";
 import { registerAppearanceIpc } from "./appearance-ipc";
 import { pinCurrentSiblingOrder, registerCategoryCommandIpc } from "./category-command-ipc";
@@ -74,7 +73,7 @@ export async function registerIpc(
       onPatchLibraryChanged: undefined,
       paths: runtimeOrPaths,
       wallpaperEngine: createWallpaperEngineCatalog({
-        readSteamPaths: readSteamInstallPaths,
+        readDirectory: async () => null,
       }),
       window,
     });

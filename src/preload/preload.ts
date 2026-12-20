@@ -42,6 +42,7 @@ import {
   SetCategoryStyleRequestSchema,
   SetGameDirectoryRequestSchema,
   SetPatchLibraryDirectoryRequestSchema,
+  SetWallpaperEngineDirectoryRequestSchema,
   WindowStateSchema,
 } from "../shared/ipc-contracts";
 import { CategorySnapshotSchema } from "../shared/library-dto";
@@ -94,6 +95,9 @@ const GameDirectoryResultSchema = apiResultSchema(
 );
 const PatchLibraryDirectoryResultSchema = apiResultSchema(
   z.object({ patchLibraryDirectory: z.string() }),
+);
+const WallpaperEngineDirectoryResultSchema = apiResultSchema(
+  z.object({ wallpaperEngineDirectory: z.string().nullable() }),
 );
 const WindowStateResultSchema = apiResultSchema(WindowStateSchema);
 const WindowActionResultSchema = apiResultSchema(z.null());
@@ -273,6 +277,18 @@ const api = {
     return invoke(
       IPC_CHANNELS.setPatchLibraryDirectory,
       PatchLibraryDirectoryResultSchema,
+      request,
+    );
+  },
+  getWallpaperEngineDirectory: () =>
+    invoke(IPC_CHANNELS.getWallpaperEngineDirectory, WallpaperEngineDirectoryResultSchema),
+  selectWallpaperEngineDirectory: () =>
+    invoke(IPC_CHANNELS.selectWallpaperEngineDirectory, WallpaperEngineDirectoryResultSchema),
+  setWallpaperEngineDirectory: (request) => {
+    SetWallpaperEngineDirectoryRequestSchema.parse(request);
+    return invoke(
+      IPC_CHANNELS.setWallpaperEngineDirectory,
+      WallpaperEngineDirectoryResultSchema,
       request,
     );
   },

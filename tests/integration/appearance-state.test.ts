@@ -50,6 +50,7 @@ describe("appearance state", () => {
         formatVersion: 1,
         gameDirectory: "D:\\DNF",
         patchLibraryDirectory: null,
+        wallpaperEngineDirectory: null,
         appearance: defaultAppearanceSettings(),
       },
     });
@@ -88,6 +89,7 @@ describe("appearance state", () => {
         formatVersion: 1,
         gameDirectory: null,
         patchLibraryDirectory: null,
+        wallpaperEngineDirectory: null,
         appearance: defaultAppearanceSettings(),
       },
     });
@@ -123,6 +125,7 @@ describe("appearance state", () => {
         formatVersion: 1,
         gameDirectory: null,
         patchLibraryDirectory: null,
+        wallpaperEngineDirectory: null,
         appearance: {
           ...defaultAppearanceSettings(),
           navigationFontColor: "#12AB34",
@@ -241,6 +244,7 @@ describe("appearance state", () => {
       formatVersion: 1 as const,
       gameDirectory: null,
       patchLibraryDirectory: null,
+      wallpaperEngineDirectory: null,
       appearance: { ...defaultAppearanceSettings(), theme: "glass" as const },
     };
 
@@ -253,6 +257,7 @@ describe("appearance state", () => {
       formatVersion: 1 as const,
       gameDirectory: null,
       patchLibraryDirectory: null,
+      wallpaperEngineDirectory: null,
       appearance: { ...defaultAppearanceSettings(), opacity: 72 },
     };
 

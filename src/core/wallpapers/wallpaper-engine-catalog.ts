@@ -1,25 +1,28 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import { win32 } from "node:path";
-import { pathKey } from "../../shared/path-key";
 import {
   classifyWallpaperEngineType,
   isWallpaperEntryFile,
   isWallpaperPreviewFile,
-  parseSteamLibraryFolders,
   parseWallpaperEngineProjectJson,
   type WallpaperEngineProject,
   type WallpaperEngineSource,
   wallpaperEngineProjectId,
 } from "./wallpaper-engine";
 
-/** Wallpaper Engine 安装位置与所有 Steam 库的创意工坊目录（应用 431960）。 */
+/** 用户指定的 Wallpaper Engine 目录解析出的扫描位置。 */
 export type WallpaperEngineRoots = {
-  readonly installDirectory: string | null;
-  readonly workshopDirectories: readonly string[];
+  /** 需要扫描的壁纸项目目录（每个子目录含 project.json）。 */
+  readonly projectDirectories: readonly {
+    readonly directory: string;
+    readonly source: WallpaperEngineSource;
+  }[];
 };
 
 export type WallpaperEngineSnapshot = {
-  readonly installed: boolean;
+  /** 用户是否已在设置里指定 Wallpaper Engine 目录。 */
+  readonly configured: boolean;
+  readonly directory: string | null;
   readonly projects: readonly WallpaperEngineProject[];
 };
 
@@ -27,10 +30,13 @@ export type WallpaperEngineCatalog = {
   readonly ensureLoaded: () => Promise<WallpaperEngineSnapshot>;
   readonly scan: () => Promise<WallpaperEngineSnapshot>;
   readonly getProject: (id: string) => Promise<WallpaperEngineProject | undefined>;
+  /** 用户改了目录后丢弃缓存，下一次读取重新扫描。 */
+  readonly invalidate: () => void;
 };
 
 export type WallpaperEngineCatalogOptions = {
-  readonly readSteamPaths: () => Promise<readonly string[]>;
+  /** 用户在设置里指定的目录；未指定时为 null。 */
+  readonly readDirectory: () => Promise<string | null>;
 };
 
 async function pathIsDirectory(path: string): Promise<boolean> {
@@ -51,45 +57,79 @@ async function pathIsFile(path: string): Promise<boolean> {
   }
 }
 
-/** 从 Steam 根目录（注册表/常见安装位置）解析出库目录，并定位 Wallpaper Engine 与创意工坊。 */
-export async function discoverWallpaperEngineRoots(
-  steamPaths: readonly string[],
+/**
+ * 把用户选择的目录展开成要扫描的项目目录。
+ * 允许选择：壁纸项目文件夹、`myprojects` / `defaultprojects`、Wallpaper Engine 安装目录、
+ * `steamapps` 目录、创意工坊的 `431960` 目录。都不匹配时直接扫描所选目录本身。
+ * 选择安装目录时会一并扫描同一 Steam 库的创意工坊目录，避免只看到官方默认壁纸。
+ */
+export async function resolveWallpaperEngineRoots(
+  selectedDirectory: string | null,
 ): Promise<WallpaperEngineRoots> {
-  const libraries: string[] = [];
-  const seen = new Set<string>();
-  const addLibrary = (path: string): void => {
-    if (path.trim() === "") return;
-    const resolved = win32.resolve(path);
-    const key = pathKey(resolved);
-    if (seen.has(key)) return;
-    seen.add(key);
-    libraries.push(resolved);
+  if (selectedDirectory === null || selectedDirectory.trim() === "") {
+    return { projectDirectories: [] };
+  }
+  const selected = win32.resolve(selectedDirectory);
+
+  if (await pathIsFile(win32.join(selected, "project.json"))) {
+    const parent = win32.dirname(selected);
+    return { projectDirectories: [{ directory: parent, source: "custom" }] };
+  }
+
+  const name = win32.basename(selected).toLocaleLowerCase();
+  if (name === "myprojects") {
+    return { projectDirectories: [{ directory: selected, source: "my" }] };
+  }
+  if (name === "defaultprojects") {
+    return { projectDirectories: [{ directory: selected, source: "default" }] };
+  }
+  if (name === "431960") {
+    return { projectDirectories: [{ directory: selected, source: "workshop" }] };
+  }
+
+  const projectDirectories: {
+    directory: string;
+    source: WallpaperEngineSource;
+  }[] = [];
+  const addIfDirectory = async (
+    directory: string,
+    source: WallpaperEngineSource,
+  ): Promise<void> => {
+    if (await pathIsDirectory(directory)) projectDirectories.push({ directory, source });
   };
 
-  for (const steamPath of steamPaths) {
-    addLibrary(steamPath);
-    try {
-      const content = await readFile(
-        win32.join(steamPath, "steamapps", "libraryfolders.vdf"),
-        "utf8",
-      );
-      for (const library of parseSteamLibraryFolders(content)) addLibrary(library);
-    } catch (error) {
-      if (!(error instanceof Error)) throw error;
-    }
+  if (name === "steamapps") {
+    await addIfDirectory(
+      win32.join(selected, "common", "wallpaper_engine", "projects", "myprojects"),
+      "my",
+    );
+    await addIfDirectory(
+      win32.join(selected, "common", "wallpaper_engine", "projects", "defaultprojects"),
+      "default",
+    );
+    await addIfDirectory(win32.join(selected, "workshop", "content", "431960"), "workshop");
+    return projectDirectories.length > 0
+      ? { projectDirectories }
+      : { projectDirectories: [{ directory: selected, source: "custom" }] };
   }
 
-  let installDirectory: string | null = null;
-  const workshopDirectories: string[] = [];
-  for (const library of libraries) {
-    if (installDirectory === null) {
-      const candidate = win32.join(library, "steamapps", "common", "wallpaper_engine");
-      if (await pathIsDirectory(candidate)) installDirectory = candidate;
-    }
-    const workshop = win32.join(library, "steamapps", "workshop", "content", "431960");
-    if (await pathIsDirectory(workshop)) workshopDirectories.push(workshop);
+  await addIfDirectory(win32.join(selected, "projects", "myprojects"), "my");
+  await addIfDirectory(win32.join(selected, "projects", "defaultprojects"), "default");
+  if (projectDirectories.length > 0) {
+    // 安装目录：<库>/steamapps/common/wallpaper_engine → <库>/steamapps/workshop/content/431960
+    await addIfDirectory(
+      win32.join(selected, "..", "..", "workshop", "content", "431960"),
+      "workshop",
+    );
+    return { projectDirectories };
   }
-  return { installDirectory, workshopDirectories };
+  await addIfDirectory(
+    win32.join(selected, "steamapps", "workshop", "content", "431960"),
+    "workshop",
+  );
+  if (projectDirectories.length > 0) return { projectDirectories };
+
+  return { projectDirectories: [{ directory: selected, source: "custom" }] };
 }
 
 async function scanSourceDirectory(
@@ -154,25 +194,13 @@ async function scanSourceDirectory(
 
 export async function scanWallpaperEngineProjects(
   roots: WallpaperEngineRoots,
+  directory: string | null,
 ): Promise<WallpaperEngineSnapshot> {
-  const groups: Promise<WallpaperEngineProject[]>[] = [];
-  if (roots.installDirectory !== null) {
-    groups.push(
-      scanSourceDirectory(
-        "default",
-        win32.join(roots.installDirectory, "projects", "defaultprojects"),
-      ),
-    );
-    groups.push(
-      scanSourceDirectory("my", win32.join(roots.installDirectory, "projects", "myprojects")),
-    );
-  }
-  for (const workshopDirectory of roots.workshopDirectories) {
-    groups.push(scanSourceDirectory("workshop", workshopDirectory));
-  }
-
   const byId = new Map<string, WallpaperEngineProject>();
-  for (const project of (await Promise.all(groups)).flat()) {
+  const groups = await Promise.all(
+    roots.projectDirectories.map((entry) => scanSourceDirectory(entry.source, entry.directory)),
+  );
+  for (const project of groups.flat()) {
     if (!byId.has(project.id)) byId.set(project.id, project);
   }
   const projects = [...byId.values()].sort((left, right) => {
@@ -183,7 +211,8 @@ export async function scanWallpaperEngineProjects(
     return byTitle !== 0 ? byTitle : left.id.localeCompare(right.id);
   });
   return {
-    installed: roots.installDirectory !== null || roots.workshopDirectories.length > 0,
+    configured: directory !== null,
+    directory,
     projects,
   };
 }
@@ -196,12 +225,12 @@ export function createWallpaperEngineCatalog(
 
   const load = async (): Promise<WallpaperEngineSnapshot> => {
     try {
-      const steamPaths = await options.readSteamPaths();
-      const roots = await discoverWallpaperEngineRoots(steamPaths);
-      return await scanWallpaperEngineProjects(roots);
+      const selected = await options.readDirectory();
+      const roots = await resolveWallpaperEngineRoots(selected);
+      return await scanWallpaperEngineProjects(roots, selected);
     } catch (error) {
       if (!(error instanceof Error)) throw error;
-      return { installed: false, projects: [] };
+      return { configured: false, directory: null, projects: [] };
     }
   };
 
@@ -226,5 +255,8 @@ export function createWallpaperEngineCatalog(
     ensureLoaded: current,
     scan: run,
     getProject: async (id) => (await current()).projects.find((project) => project.id === id),
+    invalidate: () => {
+      cached = null;
+    },
   };
 }
