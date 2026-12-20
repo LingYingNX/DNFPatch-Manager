@@ -280,10 +280,6 @@ export function SettingsDialog(props: Props): React.JSX.Element {
                 <section className="settings-detail-section">
                   <div className="settings-detail-heading">
                     <h3>Wallpaper Engine 目录</h3>
-                    <p>
-                      选择 Wallpaper Engine 安装目录、创意工坊 431960
-                      目录或壁纸项目文件夹；留空则不显示动态壁纸。
-                    </p>
                   </div>
                   <div className="settings-path-row">
                     <input
