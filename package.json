@@ -60,7 +60,7 @@
         "provider": "github",
         "releaseType": "release",
         "owner": "LingYingNX",
-        "repo": "DNFguanliqi"
+        "repo": "DNFPatch-Manager"
       }
     ],
     "nsis": {

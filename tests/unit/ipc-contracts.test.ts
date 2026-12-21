@@ -216,7 +216,7 @@ describe("IPC request contracts", () => {
 
   it.each([
     "https://docs.qq.com/smartsheet/DRXZyb2N2eUFmWHVC",
-    "https://github.com/LingYingNX/DNFguanliqi",
+    "https://github.com/LingYingNX/DNFPatch-Manager",
     "https://qm.qq.com/q/ZxPw28W7eg",
     "https://space.bilibili.com/41344302",
     "https://afdian.com/a/naixu",

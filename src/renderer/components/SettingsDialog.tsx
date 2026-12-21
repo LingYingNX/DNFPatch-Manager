@@ -22,7 +22,7 @@ import { CommandButton } from "./primitives";
 type SupportUrl =
   | "https://afdian.com/a/naixu"
   | "https://docs.qq.com/smartsheet/DRXZyb2N2eUFmWHVC"
-  | "https://github.com/LingYingNX/DNFguanliqi"
+  | "https://github.com/LingYingNX/DNFPatch-Manager"
   | "https://qm.qq.com/q/ZxPw28W7eg"
   | "https://space.bilibili.com/41344302";
 type SettingsSection = "general" | "recommended" | "about";
@@ -96,7 +96,7 @@ const PROJECT_LINKS = [
   {
     icon: Github,
     label: "项目地址",
-    url: "https://github.com/LingYingNX/DNFguanliqi",
+    url: "https://github.com/LingYingNX/DNFPatch-Manager",
   },
   {
     icon: Users,

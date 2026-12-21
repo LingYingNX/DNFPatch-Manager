@@ -88,7 +88,7 @@ describe("appearance settings", () => {
     fireEvent.click(screen.getByRole("button", { name: "项目地址" }));
     await waitFor(() =>
       expect(openExternalUrl).toHaveBeenLastCalledWith({
-        url: "https://github.com/LingYingNX/DNFguanliqi",
+        url: "https://github.com/LingYingNX/DNFPatch-Manager",
       }),
     );
 
