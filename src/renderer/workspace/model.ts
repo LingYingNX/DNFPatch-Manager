@@ -16,6 +16,11 @@ export type NavigationSelection =
       readonly kind: "group";
       readonly groupId: string;
       readonly categoryRelativePath: string;
+      // 进入组之前所在的视图，返回时按原路退回（组内不能再进组，故不含 group）。
+      readonly returnTo:
+        | { readonly kind: "all" }
+        | { readonly kind: "uncategorized" }
+        | { readonly kind: "category"; readonly relativePath: string };
     };
 export type EnabledFilter = "all" | "enabled" | "disabled";
 export type EnabledCounts = {

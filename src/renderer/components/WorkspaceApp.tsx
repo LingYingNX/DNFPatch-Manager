@@ -154,6 +154,10 @@ export function WorkspaceApp({ client }: WorkspaceAppProps): React.JSX.Element {
     );
   };
 
+  // 离开补丁组时回到进入前的视图（全部 / 未分类 / 分类），而不是组所在分类。
+  const exitGroupNavigation = (current: NavigationSelection): NavigationSelection =>
+    current.kind === "group" ? current.returnTo : { kind: "category", relativePath: "" };
+
   useEffect(() => {
     if (client === undefined) return;
     return client.subscribeLibraryChanges((event) => {
@@ -204,21 +208,20 @@ export function WorkspaceApp({ client }: WorkspaceAppProps): React.JSX.Element {
           void operations.dissolveGroup().finally(() => setOperationBusy(false));
         }}
         onEnterGroup={(item) => {
-          if (item.kind === "group") {
+          if (item.kind === "group" && navigation.kind !== "group") {
             navigate({
               kind: "group",
               categoryRelativePath: item.categoryRelativePath ?? item.relativePath,
               groupId: item.id,
+              returnTo: navigation,
             });
           }
         }}
         onReturnFromGroup={
           navigation.kind === "group"
-            ? () =>
-                navigate({
-                  kind: "category",
-                  relativePath: navigation.categoryRelativePath,
-                })
+            ? () => {
+                navigate(exitGroupNavigation(navigation));
+              }
             : undefined
         }
         onSelectPreview={(item) => {
@@ -271,7 +274,7 @@ export function WorkspaceApp({ client }: WorkspaceAppProps): React.JSX.Element {
                   )
                   .then((result) => {
                     if (result?.dissolved === true) {
-                      navigate({ kind: "category", relativePath: workspace.categoryPath });
+                      navigate(exitGroupNavigation(navigation));
                     }
                   })
                   .finally(() => setOperationBusy(false));

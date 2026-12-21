@@ -171,4 +171,37 @@ describe("system navigation", () => {
     await waitFor(() => expect(rootScanCount).toBe(2));
     expect(within(sidebar).getByRole("button", { name: "全部" })).toHaveTextContent("3");
   });
+
+  it("returns to the all view after leaving a group entered from there", async () => {
+    const snapshot: CategorySnapshot = {
+      ...DESCENDANT_SNAPSHOT,
+      groups: DESCENDANT_SNAPSHOT.groups.map((group) => ({
+        ...group,
+        categoryRelativePath: "Armor",
+      })),
+    };
+    const base = createFakeApi(snapshot);
+    const scanRequests: string[] = [];
+    const api: DnfApi = {
+      ...base,
+      scan: async ({ includeDescendants, relativePath }) => {
+        scanRequests.push(`${relativePath}|${includeDescendants}`);
+        return base.scan({ includeDescendants, relativePath });
+      },
+    };
+    render(<App api={api} />);
+    const sidebar = await screen.findByRole("navigation", { name: "补丁分类" });
+    await screen.findByText("nested.npk");
+
+    // When: a group is opened from the all view and then left again.
+    fireEvent.doubleClick(screen.getByRole("button", { name: /^Nested bundle/u }));
+    fireEvent.click(await screen.findByRole("button", { name: "返回组" }));
+
+    // Then: the all view is restored instead of the group's own category.
+    await waitFor(() =>
+      expect(within(sidebar).getByRole("button", { name: "全部" })).toHaveClass("selected"),
+    );
+    expect(within(sidebar).getByRole("button", { name: "Armor" })).not.toHaveClass("selected");
+    expect(scanRequests.at(-1)).toBe("|true");
+  });
 });
