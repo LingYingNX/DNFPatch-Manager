@@ -176,25 +176,43 @@ section { padding: var(--space-6) 0; }
 .card h3 { font-family: var(--font-display); font-size: 17.5px; font-weight: 600; margin-bottom: 6px; }
 .card p { color: var(--fg-muted); font-size: 14px; }
 
-/* ---------- 更新 ---------- */
-.update-card {
-  background: linear-gradient(165deg, rgba(26, 31, 51, 0.75), rgba(20, 24, 39, 0.92));
-  border: 1px solid var(--border-n); border-radius: 16px;
-  padding: var(--space-4);
-  max-width: 720px;
+/* ---------- 更新（时间线） ---------- */
+.timeline { position: relative; max-width: 820px; padding-left: 34px; }
+.timeline::before {
+  content: ""; position: absolute; left: 7px; top: 6px; bottom: 6px; width: 2px;
+  background: linear-gradient(180deg, rgba(244, 63, 94, 0.55), rgba(244, 63, 94, 0.12));
 }
-.update-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin-bottom: var(--space-3); }
-.update-head .v { font-family: var(--font-display); font-size: 26px; font-weight: 700; color: #fff; }
-.update-head .date { color: var(--fg-muted); font-size: 13px; }
-.update-head .tag {
+.tl-item { position: relative; padding-bottom: var(--space-3); }
+.tl-item:last-child { padding-bottom: 0; }
+.tl-item::before {
+  content: ""; position: absolute; left: -33px; top: 9px;
+  width: 12px; height: 12px; border-radius: 50%;
+  background: var(--card-2); border: 2px solid rgba(244, 63, 94, 0.55);
+}
+.tl-item.is-current::before { background: var(--accent); border-color: var(--accent-soft); box-shadow: 0 0 0 4px rgba(244, 63, 94, 0.18); }
+.tl-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.tl-head .v { font-family: var(--font-display); font-size: 21px; font-weight: 700; color: #fff; }
+.tl-head .date { color: var(--fg-muted); font-size: 13px; }
+.tl-head .tag {
   font-size: 11.5px; font-weight: 600; color: var(--bg); background: var(--gold);
   border-radius: 999px; padding: 2px 11px; letter-spacing: 0.05em;
 }
-.update-list { list-style: none; display: grid; gap: 10px; margin-bottom: var(--space-3); }
-.update-list li { display: flex; gap: 11px; color: var(--fg); font-size: 14.5px; }
-.update-list li::before { content: "—"; color: var(--accent); flex: none; }
-.update-foot { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; border-top: 1px solid var(--border-n); padding-top: var(--space-3); }
-.update-foot p { color: var(--fg-muted); font-size: 13px; }
+.tl-card {
+  background: linear-gradient(165deg, rgba(26, 31, 51, 0.62), rgba(20, 24, 39, 0.88));
+  border: 1px solid var(--border-n); border-radius: 14px;
+  padding: var(--space-2) var(--space-3) 20px;
+}
+.tl-group { margin-top: 12px; }
+.tl-group:first-child { margin-top: 0; }
+.tl-group h4 {
+  margin: 0 0 6px; font-family: var(--font-display); font-size: 13px;
+  font-weight: 600; letter-spacing: 0.08em; color: var(--accent-soft);
+}
+.tl-list { list-style: none; display: grid; gap: 7px; }
+.tl-list li { display: flex; gap: 10px; color: var(--fg); font-size: 14px; line-height: 1.6; }
+.tl-list li::before { content: "—"; color: var(--accent); flex: none; }
+.tl-foot { margin-top: var(--space-3); }
+.tl-foot .btn { display: inline-flex; }
 
 /* ---------- 页脚 ---------- */
 footer.site {
@@ -368,19 +386,325 @@ footer.site {
 <section id="changelog">
   <div class="container">
     <h2 class="sec-title" data-reveal><span class="idx">02</span>更新</h2>
-    <div class="update-card" data-reveal data-reveal-delay="1">
-      <div class="update-head">
-        <span class="v">v1.3.3</span>
-        <span class="tag">当前版本</span>
-        <span class="date">2026-12</span>
-      </div>
-      <ul class="update-list">
-        <li>新增 Wallpaper Engine 动态壁纸：视频与网页壁纸作为软件背景播放，可翻页并单独调参</li>
-        <li>设置中可手动指定 Wallpaper Engine 目录</li>
-        <li>外观对话框各页签左右留白收紧，内容更贴近边缘</li>
-      </ul>
-      <div class="update-foot">
-        <p>安装后自动检测新版本。</p>
+    <div class="timeline" data-reveal data-reveal-delay="1">
+      <article class="tl-item is-current">
+        <div class="tl-head">
+          <span class="v">v1.3.3</span>
+          <span class="tag">当前版本</span>
+          <span class="date">2026-12-20</span>
+        </div>
+        <div class="tl-card">
+          <div class="tl-group">
+            <h4>新增</h4>
+            <ul class="tl-list">
+              <li>外观设置新增「wallpaper」页签：从本机 Wallpaper Engine 读取动态壁纸，视频与网页类壁纸作为软件窗口内的动态背景循环播放，每页 20 个可翻页，并支持独立的微调参数</li>
+              <li>设置中可手动指定 Wallpaper Engine 目录，安装目录、创意工坊目录或单个壁纸项目文件夹均可</li>
+            </ul>
+          </div>
+          <div class="tl-group">
+            <h4>优化</h4>
+            <ul class="tl-list">
+              <li>外观对话框各页签左右留白收紧，内容更贴近分隔线与窗口边缘</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <article class="tl-item">
+        <div class="tl-head">
+          <span class="v">v1.3.2</span>
+          <span class="date">2026-12-15</span>
+        </div>
+        <div class="tl-card">
+          <div class="tl-group">
+            <h4>新增</h4>
+            <ul class="tl-list">
+              <li>补丁资源库目录可在设置中直接切换，切换后立即刷新，无需重启应用</li>
+            </ul>
+          </div>
+          <div class="tl-group">
+            <h4>修复</h4>
+            <ul class="tl-list">
+              <li>组内有缺失成员时，启用后组开关仍显示关闭</li>
+              <li>菜单靠近窗口边缘时被裁切，悬停预览图被容器裁掉</li>
+              <li>分类改名或移动后，安装记录、预设、组和预览绑定可能仍指向旧路径</li>
+              <li>批量启用会重复处理已启用补丁，预设叠加安装会被缺失的旧引用阻断</li>
+              <li>清空回收站、删除非空分类缺少明确确认</li>
+              <li>BK2 预览会覆盖用户自定义预览，导入、安装和预览产物可能留下截断文件</li>
+            </ul>
+          </div>
+          <div class="tl-group">
+            <h4>优化</h4>
+            <ul class="tl-list">
+              <li>补丁库扫描合并为一次遍历并加入短时缓存，大库切换和刷新更快</li>
+              <li>补丁 hash 改为流式读取，减少大文件占用的内存</li>
+              <li>多选、组开关和扫描装饰统一使用同一份 live member 判定，状态更一致</li>
+              <li>扫描、移动、回收和目录设置的编排收敛到更少的模块，减少重复逻辑，提升代码可读性与维护性</li>
+              <li>补充集成与端到端测试，覆盖组开关、目录切换、菜单边界和只读恢复</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <article class="tl-item">
+        <div class="tl-head">
+          <span class="v">v1.3.1</span>
+          <span class="date">2026-11-10</span>
+        </div>
+        <div class="tl-card">
+          <div class="tl-group">
+            <h4>新增</h4>
+            <ul class="tl-list">
+              <li>右键菜单支持设置预览图</li>
+              <li>补丁组双击直接进入组</li>
+              <li>Ctrl+A 可全选当前页补丁/组</li>
+            </ul>
+          </div>
+          <div class="tl-group">
+            <h4>修复</h4>
+            <ul class="tl-list">
+              <li>补丁重命名后会从补丁组中被移除</li>
+            </ul>
+          </div>
+          <div class="tl-group">
+            <h4>优化</h4>
+            <ul class="tl-list">
+              <li>卡片信息可透出背景预览图</li>
+              <li>卡片字体统一为思源黑体</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <article class="tl-item">
+        <div class="tl-head">
+          <span class="v">v1.3.0</span>
+          <span class="date">2026-10-14</span>
+        </div>
+        <div class="tl-card">
+          <div class="tl-group">
+            <h4>新增</h4>
+            <ul class="tl-list">
+              <li>支持 BK2 视频补丁，放入补丁即可自动生成预览图以及视频</li>
+              <li>安装包自带 BK2 转换器，开箱即用</li>
+              <li>回收站补回「恢复」入口（行内按钮 + 右键菜单）</li>
+            </ul>
+          </div>
+          <div class="tl-group">
+            <h4>修复</h4>
+            <ul class="tl-list">
+              <li>大索引音效包被误判成贴图、装进 ImagePacks2</li>
+              <li>右键菜单悬停到叶子项时，已展开的子菜单不收起的残留</li>
+              <li>卡片预览区双击被工作区框选抢走（框选加 3px 死区）</li>
+              <li>列表视图下 BK2 悬停视频被异常放大</li>
+              <li>另有 13 处交互缺陷：弹窗重渲染抢焦点、回收站空菜单常驻、清空按钮可重复点击、Shift 范围选择退化、CSP 缺项等</li>
+            </ul>
+          </div>
+          <div class="tl-group">
+            <h4>优化</h4>
+            <ul class="tl-list">
+              <li>选中态统一为线框语言</li>
+              <li>控件尺寸、圆角、字号、字重收敛到设计变量</li>
+              <li>卡片标题单行 + 省略号，悬停向左滚动</li>
+              <li>空分类不再显示计数徽标</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <article class="tl-item">
+        <div class="tl-head">
+          <span class="v">v1.2.9</span>
+          <span class="date">2026-10-05</span>
+        </div>
+        <div class="tl-card">
+          <div class="tl-group">
+            <h4>优化</h4>
+            <ul class="tl-list">
+              <li>更改滚动条样式</li>
+              <li>重构字体样式的界面外观</li>
+              <li>优化各种视觉，取消部分 X 关闭窗口的设置，改为点击其它空白处关闭</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <article class="tl-item">
+        <div class="tl-head">
+          <span class="v">v1.2.8</span>
+          <span class="date">2026-09-26</span>
+        </div>
+        <div class="tl-card">
+          <div class="tl-group">
+            <h4>新增</h4>
+            <ul class="tl-list">
+              <li>增加侧边导航栏向右拖拽</li>
+            </ul>
+          </div>
+          <div class="tl-group">
+            <h4>修复</h4>
+            <ul class="tl-list">
+              <li>子文件夹无法单独拖出来变成新的独立文件夹</li>
+            </ul>
+          </div>
+          <div class="tl-group">
+            <h4>优化</h4>
+            <ul class="tl-list">
+              <li>重构右键菜单样式</li>
+              <li>优化视觉观感</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <article class="tl-item">
+        <div class="tl-head">
+          <span class="v">v1.2.7</span>
+          <span class="date">2026-09-22</span>
+        </div>
+        <div class="tl-card">
+          <div class="tl-group">
+            <h4>新增</h4>
+            <ul class="tl-list">
+              <li>选中多个补丁后可以对其批量开启</li>
+            </ul>
+          </div>
+          <div class="tl-group">
+            <h4>优化</h4>
+            <ul class="tl-list">
+              <li>优化软件动效设计</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <article class="tl-item">
+        <div class="tl-head">
+          <span class="v">v1.2.6</span>
+          <span class="date">2026-09-20</span>
+        </div>
+        <div class="tl-card">
+          <div class="tl-group">
+            <h4>修复</h4>
+            <ul class="tl-list">
+              <li>重命名失效</li>
+              <li>补丁卡片右键菜单朝下</li>
+              <li>文件夹导航线 UI 偏移错位</li>
+            </ul>
+          </div>
+          <div class="tl-group">
+            <h4>优化</h4>
+            <ul class="tl-list">
+              <li>更改一些视觉效果</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <article class="tl-item">
+        <div class="tl-head">
+          <span class="v">v1.2.5</span>
+          <span class="date">2026-09-19</span>
+        </div>
+        <div class="tl-card">
+          <div class="tl-group">
+            <h4>修复</h4>
+            <ul class="tl-list">
+              <li>修复自动更新或卸载会清空补丁库与设置文件的严重问题</li>
+              <li>补丁库与配置保留在安装目录内，升级、卸载不再删除</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <article class="tl-item">
+        <div class="tl-head">
+          <span class="v">v1.2.4</span>
+          <span class="date">2026-09-17</span>
+        </div>
+        <div class="tl-card">
+          <div class="tl-group">
+            <h4>新增</h4>
+            <ul class="tl-list">
+              <li>打开软件自动检测更新的提示</li>
+              <li>文件夹右键菜单功能，可以自定义文件夹菜单样式外观</li>
+              <li>音效补丁安装（路径选择游戏根目录自动检测）</li>
+            </ul>
+          </div>
+          <div class="tl-group">
+            <h4>修复</h4>
+            <ul class="tl-list">
+              <li>导航栏文件夹大小不统一</li>
+              <li>补丁开关按钮闪烁</li>
+            </ul>
+          </div>
+          <div class="tl-group">
+            <h4>优化</h4>
+            <ul class="tl-list">
+              <li>精简代码</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <article class="tl-item">
+        <div class="tl-head">
+          <span class="v">v1.2.3</span>
+          <span class="date">2026-09-14</span>
+        </div>
+        <div class="tl-card">
+          <div class="tl-group">
+            <h4>新增</h4>
+            <ul class="tl-list">
+              <li>新增项目地址与 QQ 群交流入口</li>
+            </ul>
+          </div>
+          <div class="tl-group">
+            <h4>优化</h4>
+            <ul class="tl-list">
+              <li>优化软件更新提示</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <article class="tl-item">
+        <div class="tl-head">
+          <span class="v">v1.2.2</span>
+          <span class="date">2026-09-14</span>
+        </div>
+        <div class="tl-card">
+          <div class="tl-group">
+            <h4>修复</h4>
+            <ul class="tl-list">
+              <li>修复设置与分类删除</li>
+            </ul>
+          </div>
+          <div class="tl-group">
+            <h4>新增</h4>
+            <ul class="tl-list">
+              <li>接入自动更新</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <article class="tl-item">
+        <div class="tl-head">
+          <span class="v">v1.2.1</span>
+          <span class="date">2026-08-26</span>
+        </div>
+        <div class="tl-card">
+          <div class="tl-group">
+            <h4>发布</h4>
+            <ul class="tl-list">
+              <li>首个便携版，下载后直接运行</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <div class="tl-foot">
         <a class="btn btn-ghost btn-sm" href="https://github.com/LingYingNX/DNFPatch-Manager/releases" target="_blank" rel="noopener noreferrer">
           全部版本
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>
