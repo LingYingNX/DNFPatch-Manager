@@ -158,6 +158,7 @@ test("imports, groups, recycles and restores real NPK files", async () => {
     await expect(page.locator(".toast-viewport")).toHaveCount(0);
 
     await page.getByRole("button", { name: "coat.npk", exact: true }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "打开方式", exact: true }).hover();
     await page.getByRole("menuitem", { name: "源文件", exact: true }).click();
     await expect
       .poll(() =>
@@ -390,7 +391,37 @@ test("adds a patch card to a logical group", async () => {
     const group = page.getByRole("button", { name: "自定义", exact: true });
     await expect(group).toBeVisible();
 
-    await page.getByRole("button", { name: "hat.npk", exact: true }).dragTo(group);
+    // 卡片拖出已改为系统原生拖拽（webContents.startDrag），Playwright 的 dragTo 只能模拟
+    // HTML5 拖拽，无法驱动 OLE 拖放循环；这里把主进程的真实拖拽调用换成空实现，
+    // 再直接派发原生拖放回窗口时渲染进程收到的同序事件。
+    await application.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler("library:start-patch-drag");
+      ipcMain.handle("library:start-patch-drag", async () => ({
+        ok: true,
+        value: { started: true },
+      }));
+    });
+    await page.evaluate(() => {
+      const findCard = (label: string): HTMLButtonElement => {
+        const card = Array.from(
+          document.querySelectorAll<HTMLButtonElement>("button.item-card"),
+        ).find((button) => button.getAttribute("aria-label") === label);
+        if (card === undefined) throw new Error(`card not found: ${label}`);
+        return card;
+      };
+      const dataTransfer = new DataTransfer();
+      const fire = (element: Element, type: string): void => {
+        element.dispatchEvent(
+          new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }),
+        );
+      };
+      const source = findCard("hat.npk");
+      const target = findCard("自定义");
+      fire(source, "dragstart");
+      fire(target, "dragenter");
+      fire(target, "dragover");
+      fire(target, "drop");
+    });
 
     await expect(page.getByRole("button", { name: "hat.npk", exact: true })).toHaveCount(0);
     await expect(access(groupPath)).rejects.toMatchObject({ code: "ENOENT" });
@@ -855,7 +886,8 @@ test("moves from a nested category to another root category", async () => {
     const card = page.getByRole("button", { name: "coat.npk", exact: true });
     await card.click({ button: "right" });
 
-    const move = page.locator(".item-context-submenu > .item-context-menu-item");
+    // 「打开方式」也是带子菜单的条目，按名字定位避免子菜单选择器命中两个按钮。
+    const move = page.getByRole("menuitem", { name: "移动", exact: true });
     await move.hover();
     const otherTarget = page.getByRole("menuitem", { name: "Other", exact: true });
     await expect(otherTarget).toBeVisible();

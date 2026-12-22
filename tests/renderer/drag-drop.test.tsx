@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../../src/renderer/App";
+import { LIBRARY_ITEMS_DRAG_TYPE } from "../../src/renderer/workspace/item-drag";
 import type { DnfApi } from "../../src/shared/ipc-contracts";
 import { createFakeApi, WORKSPACE_SNAPSHOT } from "./fake-api";
 
@@ -355,5 +356,76 @@ describe("workspace drag and drop", () => {
     fireEvent.dragLeave(category, { dataTransfer, relatedTarget: document.body });
 
     expect(category).not.toHaveAttribute("data-item-drop-target");
+  });
+
+  it("starts a native file drag with the selected patch paths", async () => {
+    const requests: Array<Parameters<DnfApi["startPatchDrag"]>[0]> = [];
+    const api: DnfApi = {
+      ...createFakeApi(WORKSPACE_SNAPSHOT),
+      startPatchDrag: async (request) => {
+        requests.push(request);
+        return { ok: true, value: { started: true } };
+      },
+    };
+    render(<App api={api} />);
+    const coat = await screen.findByRole("button", { name: "coat.npk" });
+    const sword = screen.getByRole("button", { name: "sword.npk" });
+    fireEvent.click(coat);
+    fireEvent.click(sword, { ctrlKey: true });
+    const dataTransfer = transfer();
+
+    // When: 拖动已选中的补丁卡片。
+    const notCanceled = fireEvent.dragStart(coat, { dataTransfer });
+
+    // Then: HTML5 拖拽被取消，改由主进程 startDrag 接管；渲染进程不写自定义 MIME。
+    expect(notCanceled).toBe(false);
+    await waitFor(() => expect(requests).toEqual([{ relativePaths: ["coat.npk", "sword.npk"] }]));
+    expect(dataTransfer.getData(LIBRARY_ITEMS_DRAG_TYPE)).toBe("");
+  });
+
+  it("keeps the HTML5 drag payload for a group card without patch files", async () => {
+    let dragCount = 0;
+    const api: DnfApi = {
+      ...createFakeApi(WORKSPACE_SNAPSHOT),
+      startPatchDrag: async () => {
+        dragCount += 1;
+        return { ok: true, value: { started: true } };
+      },
+    };
+    render(<App api={api} />);
+    await screen.findByRole("button", { name: "coat.npk" });
+    const group = screen.getByRole("button", { name: "套装" });
+    const dataTransfer = transfer();
+
+    fireEvent.dragStart(group, { dataTransfer });
+
+    expect(dragCount).toBe(0);
+    expect(dataTransfer.getData(LIBRARY_ITEMS_DRAG_TYPE)).toContain('"kind":"group"');
+  });
+
+  it("cancels a native card drag dropped back on the workspace instead of importing it", async () => {
+    let importCount = 0;
+    let release: (() => void) | undefined;
+    const api: DnfApi = {
+      ...createFakeApi(WORKSPACE_SNAPSHOT),
+      startPatchDrag: () =>
+        new Promise((resolve) => {
+          release = () => resolve({ ok: true, value: { started: true } });
+        }),
+      importDroppedPatches: async () => {
+        importCount += 1;
+        return { ok: true, value: { importedCount: 1, duplicateCount: 0 } };
+      },
+    };
+    render(<App api={api} />);
+    const coat = await screen.findByRole("button", { name: "coat.npk" });
+    const workspace = screen.getByRole("main");
+
+    fireEvent.dragStart(coat, { dataTransfer: transfer() });
+    // 原生拖拽回窗口时 dataTransfer.files 带的是自己的补丁文件。
+    fireEvent.drop(workspace, { dataTransfer: { files: [new File(["coat"], "coat.npk")] } });
+
+    expect(importCount).toBe(0);
+    release?.();
   });
 });

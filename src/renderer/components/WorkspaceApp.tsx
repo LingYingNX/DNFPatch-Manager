@@ -7,6 +7,7 @@ import { useAppearance } from "../workspace/useAppearance";
 import { useAppUpdate } from "../workspace/useAppUpdate";
 import { useDirectorySettings } from "../workspace/useDirectorySettings";
 import { useItemSelection } from "../workspace/useItemSelection";
+import { usePatchTools } from "../workspace/usePatchTools";
 import { usePresets } from "../workspace/usePresets";
 import { useRecoveryState } from "../workspace/useRecoveryState";
 import { useWorkspace } from "../workspace/useWorkspace";
@@ -65,6 +66,7 @@ export function WorkspaceApp({ client }: WorkspaceAppProps): React.JSX.Element {
       : { groupId: activeGroupId, libraryRevision, scope: workspaceScope },
   );
   const directorySettings = useDirectorySettings(client);
+  const patchTools = usePatchTools(client);
   const appUpdate = useAppUpdate(client);
   const selection = useItemSelection(workspace.visibleItems);
   const presets = usePresets(client, {
@@ -87,7 +89,7 @@ export function WorkspaceApp({ client }: WorkspaceAppProps): React.JSX.Element {
   const [operationBusy, setOperationBusy] = useState(false);
   const [busyItemKeys, setBusyItemKeys] = useState<ReadonlySet<string>>(new Set());
   const [viewMode, setViewMode] = useState<ViewMode>("grid");
-  const notice = directorySettings.notice ?? workspace.notice;
+  const notice = directorySettings.notice ?? patchTools.notice ?? workspace.notice;
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SIDEBAR_WIDTH);
@@ -100,6 +102,7 @@ export function WorkspaceApp({ client }: WorkspaceAppProps): React.JSX.Element {
   const dismissNotice = useCallback((): void => {
     setNoticeLeaving(true);
     directorySettings.clearNotice();
+    patchTools.clearNotice();
     workspace.showNotice(null);
     // 等 CSS 淡出过渡播完再卸载元素；重复触发时重置计时，卸载时统一清理。
     if (leavingTimerRef.current !== null) {
@@ -109,7 +112,7 @@ export function WorkspaceApp({ client }: WorkspaceAppProps): React.JSX.Element {
       leavingTimerRef.current = null;
       setNoticeLeaving(false);
     }, 320);
-  }, [directorySettings.clearNotice, workspace.showNotice]);
+  }, [directorySettings.clearNotice, patchTools.clearNotice, workspace.showNotice]);
 
   useEffect(
     () => () => {
@@ -200,6 +203,18 @@ export function WorkspaceApp({ client }: WorkspaceAppProps): React.JSX.Element {
         onBoxSelect={selection.selectBox}
         onImportDropped={(files) => void workspace.importDroppedPatches(files)}
         onRevealSource={(relativePath) => void workspace.revealPatch(relativePath)}
+        onStartPatchDrag={async (relativePaths) => {
+          if (client === undefined) return;
+          const result = await client.startPatchDrag({ relativePaths: [...relativePaths] });
+          if (!result.ok) workspace.showNotice({ tone: "error", message: result.error.message });
+        }}
+        onOpenWithTool={(relativePath, toolId) => {
+          if (client === undefined) return;
+          void client.openPatchWithTool({ relativePath, toolId }).then((result) => {
+            if (!result.ok) workspace.showNotice({ tone: "error", message: result.error.message });
+          });
+        }}
+        patchToolPaths={patchTools.paths}
         onIncludeDescendantsChange={workspace.setIncludeDescendants}
         onEnabledFilterChange={workspace.setEnabledFilter}
         moveTargets={moveTargets(workspace.navigationSnapshot)}
@@ -370,6 +385,29 @@ export function WorkspaceApp({ client }: WorkspaceAppProps): React.JSX.Element {
               if (outcome === "needs-confirm") setCategoryDialog("delete");
             });
           }}
+          onExportCategory={(relativePath) => {
+            if (client === undefined) return;
+            void client
+              .exportCategory({ relativePath })
+              .then((result) => {
+                if (!result.ok) {
+                  workspace.showNotice({ tone: "error", message: result.error.message });
+                  return;
+                }
+                if (result.value.canceled) return;
+                workspace.showNotice(
+                  result.value.exportedCount === 0
+                    ? { tone: "info", message: "该文件夹下没有可导出的补丁。" }
+                    : {
+                        tone: "success",
+                        message: `已导出 ${result.value.exportedCount} 个补丁到「${result.value.folderName}」。`,
+                      },
+                );
+              })
+              .catch(() => {
+                workspace.showNotice({ tone: "error", message: "导出补丁失败。" });
+              });
+          }}
           onAppearance={() => setAppearanceOpen(true)}
           onRecycleBin={() => {
             navigate({ kind: "recycle" });
@@ -440,6 +478,7 @@ export function WorkspaceApp({ client }: WorkspaceAppProps): React.JSX.Element {
                 workspace.showNotice({ tone: "error", message: result.error.message });
             });
           }}
+          patchTools={patchTools}
           update={appUpdate}
         />
       ) : null}

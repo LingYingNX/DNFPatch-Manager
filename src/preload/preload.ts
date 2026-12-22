@@ -21,6 +21,7 @@ import {
   DissolveGroupRequestSchema,
   type DnfApi,
   EmptyRecycleRequestSchema,
+  ExportCategoryRequestSchema,
   ImportDroppedPatchesRequestSchema,
   InstallBatchRequestSchema,
   InstallRequestSchema,
@@ -29,6 +30,7 @@ import {
   MoveItemRequestSchema,
   MoveItemsRequestSchema,
   OpenExternalUrlRequestSchema,
+  OpenPatchWithToolRequestSchema,
   RecycleBatchRequestSchema,
   RecycleEntryDtoSchema,
   RecycleRequestSchema,
@@ -39,14 +41,18 @@ import {
   ScanGroupRequestSchema,
   ScanGroupResultSchema,
   ScanRequestSchema,
+  SelectPatchToolRequestSchema,
   SetCategoryStyleRequestSchema,
   SetGameDirectoryRequestSchema,
   SetPatchLibraryDirectoryRequestSchema,
+  SetPatchToolRequestSchema,
   SetWallpaperEngineDirectoryRequestSchema,
+  StartPatchDragRequestSchema,
   WindowStateSchema,
 } from "../shared/ipc-contracts";
 import { CategorySnapshotSchema } from "../shared/library-dto";
 import { LibraryChangedEventSchema } from "../shared/library-events";
+import { PatchToolPathsSchema } from "../shared/patch-tools";
 import {
   AddItemsToPresetRequestSchema,
   CreatePresetRequestSchema,
@@ -67,6 +73,14 @@ const CountResultSchema = apiResultSchema(
   z.object({ importedCount: z.number().int(), duplicateCount: z.number().int() }),
 );
 const RevealPatchResultSchema = apiResultSchema(z.object({ revealed: z.literal(true) }));
+const StartPatchDragResultSchema = apiResultSchema(z.object({ started: z.literal(true) }));
+const ExportCategoryResultSchema = apiResultSchema(
+  z.object({
+    canceled: z.boolean(),
+    exportedCount: z.number().int().nonnegative(),
+    folderName: z.string(),
+  }),
+);
 const InstalledResultSchema = apiResultSchema(z.object({ installedCount: z.number().int() }));
 const RemovedResultSchema = apiResultSchema(z.object({ removedCount: z.number().int() }));
 const RecycleListResultSchema = apiResultSchema(
@@ -99,6 +113,8 @@ const PatchLibraryDirectoryResultSchema = apiResultSchema(
 const WallpaperEngineDirectoryResultSchema = apiResultSchema(
   z.object({ wallpaperEngineDirectory: z.string().nullable() }),
 );
+const PatchToolsResultSchema = apiResultSchema(z.object({ patchTools: PatchToolPathsSchema }));
+const OpenPatchResultSchema = apiResultSchema(z.object({ opened: z.literal(true) }));
 const WindowStateResultSchema = apiResultSchema(WindowStateSchema);
 const WindowActionResultSchema = apiResultSchema(z.null());
 const PreviewListResultSchema = apiResultSchema(
@@ -150,6 +166,14 @@ const api = {
   revealPatch: (request) => {
     RevealPatchRequestSchema.parse(request);
     return invoke(IPC_CHANNELS.revealPatch, RevealPatchResultSchema, request);
+  },
+  startPatchDrag: (request) => {
+    StartPatchDragRequestSchema.parse(request);
+    return invoke(IPC_CHANNELS.startPatchDrag, StartPatchDragResultSchema, request);
+  },
+  exportCategory: (request) => {
+    ExportCategoryRequestSchema.parse(request);
+    return invoke(IPC_CHANNELS.exportCategory, ExportCategoryResultSchema, request);
   },
   setCategoryOrder: (request) => {
     CategoryOrderRequestSchema.parse(request);
@@ -291,6 +315,19 @@ const api = {
       WallpaperEngineDirectoryResultSchema,
       request,
     );
+  },
+  setPatchTool: (request) => {
+    SetPatchToolRequestSchema.parse(request);
+    return invoke(IPC_CHANNELS.setPatchTool, PatchToolsResultSchema, request);
+  },
+  getPatchTools: () => invoke(IPC_CHANNELS.getPatchTools, PatchToolsResultSchema),
+  selectPatchTool: (request) => {
+    SelectPatchToolRequestSchema.parse(request);
+    return invoke(IPC_CHANNELS.selectPatchTool, PatchToolsResultSchema, request);
+  },
+  openPatchWithTool: (request) => {
+    OpenPatchWithToolRequestSchema.parse(request);
+    return invoke(IPC_CHANNELS.openPatchWithTool, OpenPatchResultSchema, request);
   },
   openExternalUrl: (request) => {
     OpenExternalUrlRequestSchema.parse(request);

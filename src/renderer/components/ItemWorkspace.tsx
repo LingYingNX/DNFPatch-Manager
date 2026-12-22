@@ -1,6 +1,7 @@
 import {
   Box,
   Boxes,
+  ExternalLink,
   FolderInput,
   FolderOpen,
   Grid2X2,
@@ -17,14 +18,21 @@ import {
   Search,
   Trash2,
   Ungroup,
+  Wrench,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { libraryPatchBaseName, libraryPatchExtension } from "../../shared/library-patch-extensions";
+import { PATCH_TOOLS, type PatchToolId, type PatchToolPaths } from "../../shared/patch-tools";
 import {
-  decodeWorkspaceItemDrag,
+  beginNativeWorkspaceDrag,
   encodeWorkspaceItemDrag,
+  endNativeWorkspaceDrag,
+  isNativeWorkspaceDragActive,
   isWorkspaceItemsDrag,
   LIBRARY_ITEMS_DRAG_TYPE,
+  readWorkspaceItemDrag,
+  scheduleEndNativeWorkspaceDrag,
+  workspaceItemDropEffect,
 } from "../workspace/item-drag";
 import {
   type CardSize,
@@ -73,6 +81,9 @@ type ItemWorkspaceProps = {
   readonly onBoxSelect: (relativePaths: readonly string[]) => void;
   readonly onImportDropped: (files: readonly File[]) => void;
   readonly onRevealSource: (relativePath: string) => void;
+  readonly onStartPatchDrag: (relativePaths: readonly string[]) => Promise<void>;
+  readonly onOpenWithTool: (relativePath: string, toolId: PatchToolId) => void;
+  readonly patchToolPaths: PatchToolPaths | null;
   readonly onIncludeDescendantsChange: (include: boolean) => void;
   readonly onEnabledFilterChange: (filter: EnabledFilter) => void;
   readonly onViewModeChange: (mode: ViewMode) => void;
@@ -393,6 +404,31 @@ export function ItemWorkspace(props: ItemWorkspaceProps): React.JSX.Element {
     };
   };
 
+  /** 「打开方式」子菜单：源文件走资源管理器，另外三项是用户配置的补丁制作工具。
+      未配置的工具保持灰色禁用，配置入口在「设置 → 常规设置」。 */
+  const openWithAction = (item: WorkspaceItem): ContextMenuAction => ({
+    children: [
+      {
+        icon: <FolderOpen size={15} />,
+        id: "open-with-explorer",
+        label: "\u6e90\u6587\u4ef6",
+        onClick: () => props.onRevealSource(item.relativePath),
+      },
+      ...PATCH_TOOLS.map((tool) => ({
+        disabled: (props.patchToolPaths?.[tool.id] ?? null) === null,
+        icon: <Wrench size={15} />,
+        id: `open-with-${tool.id}`,
+        label: tool.openLabel,
+        onClick: () => props.onOpenWithTool(item.relativePath, tool.id),
+      })),
+    ],
+    icon: <ExternalLink size={16} />,
+    id: "open-with",
+    label: "\u6253\u5f00\u65b9\u5f0f",
+    onClick: () => {},
+    submenuOnly: true,
+  });
+
   const contextActions: readonly ContextMenuAction[] =
     contextMenu === null
       ? []
@@ -458,6 +494,11 @@ export function ItemWorkspace(props: ItemWorkspaceProps): React.JSX.Element {
                   }),
             },
             {
+              // 右键「打开方式」：源文件走资源管理器，另外三项是用户配置的补丁制作工具。
+              // 未配置的工具保持灰色禁用，配置入口在「设置 → 常规设置」。
+              ...openWithAction(contextMenu.item),
+            },
+            {
               icon: <ImagePlus size={16} />,
               label: "\u8bbe\u7f6e\u9884\u89c8",
               onClick: () => props.onSelectPreview(contextMenu.item),
@@ -491,11 +532,6 @@ export function ItemWorkspace(props: ItemWorkspaceProps): React.JSX.Element {
               label: "\u91cd\u547d\u540d",
               onClick: () => beginRename(contextMenu.item),
               shortcut: "F2",
-            },
-            {
-              icon: <FolderOpen size={16} />,
-              label: "\u6e90\u6587\u4ef6",
-              onClick: () => props.onRevealSource(contextMenu.item.relativePath),
             },
             {
               icon: <Trash2 size={16} />,
@@ -544,6 +580,11 @@ export function ItemWorkspace(props: ItemWorkspaceProps): React.JSX.Element {
       onDragOver={(event) => event.preventDefault()}
       onDrop={(event) => {
         event.preventDefault();
+        if (isNativeWorkspaceDragActive()) {
+          // 拖出的补丁落回工作区空白处：取消本次移动，不当作外部文件导入。
+          endNativeWorkspaceDrag();
+          return;
+        }
         if (!props.readOnly && event.dataTransfer.files.length > 0) {
           props.onImportDropped(Array.from(event.dataTransfer.files));
         }
@@ -790,10 +831,24 @@ export function ItemWorkspace(props: ItemWorkspaceProps): React.JSX.Element {
                     ) {
                       event.dataTransfer.setDragImage(dragPreview, 22, 22);
                     }
+                    const draggedReferences = draggedItems.map(workspaceItemReference);
+                    const patchRelativePaths = draggedReferences.flatMap((reference) =>
+                      reference.kind === "patch" ? [reference.relativePath] : [],
+                    );
+                    if (patchRelativePaths.length > 0) {
+                      // 带补丁的拖拽走系统原生文件拖拽：可拖到桌面/聊天窗口，也可落回应用内移动。
+                      event.preventDefault();
+                      beginNativeWorkspaceDrag(draggedReferences);
+                      void props.onStartPatchDrag(patchRelativePaths).finally(() => {
+                        scheduleEndNativeWorkspaceDrag();
+                      });
+                      return;
+                    }
+                    // 纯组卡片没有对应文件，继续用 HTML5 拖拽完成应用内移动。
                     event.dataTransfer.effectAllowed = "move";
                     event.dataTransfer.setData(
                       LIBRARY_ITEMS_DRAG_TYPE,
-                      encodeWorkspaceItemDrag(draggedItems.map(workspaceItemReference)),
+                      encodeWorkspaceItemDrag(draggedReferences),
                     );
                   }}
                   onDragEnter={(event) => {
@@ -806,7 +861,7 @@ export function ItemWorkspace(props: ItemWorkspaceProps): React.JSX.Element {
                       return;
                     }
                     event.preventDefault();
-                    event.dataTransfer.dropEffect = "move";
+                    event.dataTransfer.dropEffect = workspaceItemDropEffect(event.dataTransfer);
                     setGroupDropTargetPath(itemKey);
                   }}
                   onDragLeave={(event) => {
@@ -828,7 +883,7 @@ export function ItemWorkspace(props: ItemWorkspaceProps): React.JSX.Element {
                       return;
                     }
                     event.preventDefault();
-                    event.dataTransfer.dropEffect = "move";
+                    event.dataTransfer.dropEffect = workspaceItemDropEffect(event.dataTransfer);
                     setGroupDropTargetPath(itemKey);
                   }}
                   onDrop={(event) => {
@@ -837,9 +892,10 @@ export function ItemWorkspace(props: ItemWorkspaceProps): React.JSX.Element {
                     event.stopPropagation();
                     setGroupDropTargetPath(null);
                     if (props.readOnly || props.operationBusy) return;
-                    const patches = decodeWorkspaceItemDrag(
-                      event.dataTransfer.getData(LIBRARY_ITEMS_DRAG_TYPE),
-                    ).filter((draggedItem) => draggedItem.kind === "patch");
+                    const patches = readWorkspaceItemDrag(event.dataTransfer).filter(
+                      (draggedItem) => draggedItem.kind === "patch",
+                    );
+                    endNativeWorkspaceDrag();
                     if (patches.length > 0) props.onAddGroupMembers(item.id, patches);
                   }}
                   onClick={(event) =>

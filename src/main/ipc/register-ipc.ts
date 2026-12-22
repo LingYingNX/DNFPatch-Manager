@@ -16,6 +16,7 @@ import {
   InstallRequestSchema,
   IPC_CHANNELS,
   OpenExternalUrlRequestSchema,
+  OpenPatchWithToolRequestSchema,
   RecycleBatchRequestSchema,
   RecycleRequestSchema,
   RemoveGroupMembersRequestSchema,
@@ -30,9 +31,12 @@ import { createDesktopRuntime, type DesktopRuntime } from "../desktop-runtime";
 import { apiError, toApiResult } from "./api-result";
 import { registerAppearanceIpc } from "./appearance-ipc";
 import { pinCurrentSiblingOrder, registerCategoryCommandIpc } from "./category-command-ipc";
+import { registerCategoryExportIpc } from "./category-export-ipc";
 import { registerCategoryStyleIpc } from "./category-style-ipc";
 import { registerCategoryTransferIpc } from "./category-transfer-ipc";
 import { registerMoveIpc } from "./move-ipc";
+import { registerPatchDragIpc } from "./patch-drag-ipc";
+import { launchPatchTool } from "./patch-tool-launcher";
 import { registerPresetIpc } from "./preset-ipc";
 import { registerPreviewIpc } from "./preview-ipc";
 import { registerRecoveryMode } from "./recovery-mode";
@@ -146,6 +150,8 @@ export async function registerIpc(
     window,
   });
   registerPreviewIpc({ libraryRoot: paths.libraryRoot, mutationMutex, previews, window });
+  registerPatchDragIpc({ libraryRoot: paths.libraryRoot });
+  registerCategoryExportIpc({ libraryRoot: paths.libraryRoot, window });
 
   register(IPC_CHANNELS.scan, ScanRequestSchema, async (request) =>
     toApiResult(await libraryReadModel.scanCategoryView(request)),
@@ -173,6 +179,36 @@ export async function registerIpc(
     } catch {
       return { ok: false, error: apiError("TARGET_MISSING") };
     }
+  });
+
+  register(IPC_CHANNELS.openPatchWithTool, OpenPatchWithToolRequestSchema, async (request) => {
+    if (!isLibraryPatchPath(request.relativePath)) {
+      return { ok: false, error: apiError("INVALID_INPUT") };
+    }
+    const settings = binding.getSettings();
+    if (!settings.ok) return { ok: false, error: apiError(settings.error.code) };
+    const executable = settings.value.patchTools[request.toolId];
+    if (executable === null) return { ok: false, error: apiError("PATCH_TOOL_NOT_CONFIGURED") };
+    const source = resolveLibraryPath(paths.libraryRoot, request.relativePath);
+    if (!source.ok) return { ok: false, error: apiError("INVALID_INPUT") };
+    try {
+      const metadata = await stat(source.value);
+      if (!metadata.isFile()) return { ok: false, error: apiError("TARGET_MISSING") };
+    } catch {
+      return { ok: false, error: apiError("TARGET_MISSING") };
+    }
+    // 工具是外部程序，补丁路径必须作为独立参数传入。
+    try {
+      if (!(await stat(executable)).isFile()) {
+        return { ok: false, error: apiError("PATCH_TOOL_LAUNCH_FAILED") };
+      }
+    } catch {
+      return { ok: false, error: apiError("PATCH_TOOL_LAUNCH_FAILED") };
+    }
+    if (!launchPatchTool(executable, source.value).ok) {
+      return { ok: false, error: apiError("PATCH_TOOL_LAUNCH_FAILED") };
+    }
+    return { ok: true, value: { opened: true } };
   });
 
   register(IPC_CHANNELS.openExternalUrl, OpenExternalUrlRequestSchema, async ({ url }) => {

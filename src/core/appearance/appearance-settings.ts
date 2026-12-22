@@ -1,3 +1,4 @@
+import type { PatchToolPaths } from "../../shared/patch-tools";
 import type { Result } from "../../shared/result";
 import {
   type AtomicJsonStore,
@@ -36,4 +37,8 @@ export function withWallpaperEngineDirectory(
   wallpaperEngineDirectory: string | null,
 ): AppSettings {
   return { ...settings, wallpaperEngineDirectory };
+}
+
+export function withPatchTools(settings: AppSettings, patchTools: PatchToolPaths): AppSettings {
+  return { ...settings, patchTools };
 }

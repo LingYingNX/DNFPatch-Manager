@@ -5,6 +5,7 @@ import type {
 import type { DnfApi } from "../../src/shared/ipc-contracts";
 import type { CategorySnapshot } from "../../src/shared/library-dto";
 import type { LibraryChangedEvent } from "../../src/shared/library-events";
+import type { PatchToolPaths } from "../../src/shared/patch-tools";
 import type { UpdateEvent } from "../../src/shared/update-contracts";
 
 const DYNAMIC_WALLPAPERS: DynamicWallpaperListDto = {
@@ -78,6 +79,7 @@ export function createFakeApi(snapshot: CategorySnapshot): DnfApi {
   const explicitGroupMembers = new Map<string, readonly string[]>([
     [PRESET_ID, ["coat.npk", "sword.npk"]],
   ]);
+  let currentPatchTools: PatchToolPaths = { ex: null, es: null, heimao: null };
   let currentAppearanceState: AppearanceBundleDto = {
     appearance: { ...appearanceState.appearance },
     wallpaper: {
@@ -160,6 +162,11 @@ export function createFakeApi(snapshot: CategorySnapshot): DnfApi {
       value: { importedCount: 1, duplicateCount: 0 },
     }),
     revealPatch: async () => ({ ok: true, value: { revealed: true } }),
+    startPatchDrag: async () => ({ ok: true, value: { started: true } }),
+    exportCategory: async () => ({
+      ok: true,
+      value: { canceled: false, exportedCount: 2, folderName: "分类A" },
+    }),
     setCategoryOrder: async (request) => ({
       ok: true,
       value: { orderedCount: request.orderedChildRelativePaths.length },
@@ -313,6 +320,16 @@ export function createFakeApi(snapshot: CategorySnapshot): DnfApi {
       ok: true,
       value: { wallpaperEngineDirectory: wallpaperEngineDirectory || null },
     }),
+    getPatchTools: async () => ({ ok: true, value: { patchTools: currentPatchTools } }),
+    selectPatchTool: async ({ toolId }) => {
+      currentPatchTools = { ...currentPatchTools, [toolId]: `D:\\Tools\\${toolId}.exe` };
+      return { ok: true, value: { patchTools: currentPatchTools } };
+    },
+    setPatchTool: async ({ toolId, path }) => {
+      currentPatchTools = { ...currentPatchTools, [toolId]: path.length === 0 ? null : path };
+      return { ok: true, value: { patchTools: currentPatchTools } };
+    },
+    openPatchWithTool: async () => ({ ok: true, value: { opened: true } }),
     getRecoveryState: async () => ({ ok: true, value: { readOnly: false, files: [] } }),
     getPreviewState: async () => ({ ok: true, value: { items: [] } }),
     selectItemPreview: async () => ({ ok: true, value: { previewUrl: null } }),

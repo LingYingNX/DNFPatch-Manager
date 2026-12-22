@@ -124,11 +124,11 @@ describe("workspace operations", () => {
     expect(labels).toEqual([
       "停用",
       "移动",
+      "打开方式",
       "设置预览",
       "打组",
       "加入预设",
       "重命名",
-      "源文件",
       "删除",
     ]);
     expect(
@@ -283,9 +283,48 @@ describe("workspace operations", () => {
     await screen.findByText("coat.npk");
 
     fireEvent.contextMenu(itemButton("coat.npk"));
-    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "源文件" }));
+    const menu = screen.getByRole("menu");
+    fireEvent.mouseEnter(within(menu).getByRole("menuitem", { name: "打开方式" }));
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "源文件" }));
 
     await waitFor(() => expect(requests).toEqual([{ relativePath: "coat.npk" }]));
+  });
+
+  it("keeps every patch tool disabled until its exe is configured", async () => {
+    render(<App api={createFakeApi(WORKSPACE_SNAPSHOT)} />);
+    await screen.findByText("coat.npk");
+
+    fireEvent.contextMenu(itemButton("coat.npk"));
+    const menu = screen.getByRole("menu");
+    fireEvent.mouseEnter(within(menu).getByRole("menuitem", { name: "打开方式" }));
+
+    for (const label of ["EX打开", "ES打开", "黑猫打开"]) {
+      expect(within(menu).getByRole("menuitem", { name: label })).toBeDisabled();
+    }
+  });
+
+  it("opens a patch with the configured tool", async () => {
+    const requests: Array<{ readonly relativePath: string; readonly toolId: string }> = [];
+    const api: DnfApi = {
+      ...createFakeApi(WORKSPACE_SNAPSHOT),
+      getPatchTools: async () => ({
+        ok: true,
+        value: { patchTools: { ex: "D:\\Tools\\EX.exe", es: null, heimao: null } },
+      }),
+      openPatchWithTool: async (request) => {
+        requests.push({ relativePath: request.relativePath, toolId: request.toolId });
+        return { ok: true, value: { opened: true } };
+      },
+    };
+    render(<App api={api} />);
+    await screen.findByText("coat.npk");
+
+    fireEvent.contextMenu(itemButton("coat.npk"));
+    const menu = screen.getByRole("menu");
+    fireEvent.mouseEnter(within(menu).getByRole("menuitem", { name: "打开方式" }));
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "EX打开" }));
+
+    await waitFor(() => expect(requests).toEqual([{ relativePath: "coat.npk", toolId: "ex" }]));
   });
 
   it("limits move submenu to categories", async () => {
@@ -319,7 +358,7 @@ describe("workspace operations", () => {
     fireEvent.mouseEnter(moveSubmenu);
     expect(moveSubmenu.querySelector(".item-context-submenu-panel")).not.toBeNull();
 
-    fireEvent.mouseEnter(within(menu).getByRole("menuitem", { name: "源文件" }));
+    fireEvent.mouseEnter(within(menu).getByRole("menuitem", { name: "删除" }));
 
     expect(menu.querySelector(".item-context-submenu-panel")).toBeNull();
   });
@@ -552,12 +591,12 @@ describe("workspace operations", () => {
     ).toEqual([
       "停用",
       "移动",
+      "打开方式",
       "设置预览",
       "打组",
       "移除组",
       "加入预设",
       "重命名",
-      "源文件",
       "删除",
     ]);
     fireEvent.click(within(menu).getByRole("menuitem", { name: "移除组" }));

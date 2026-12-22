@@ -1,6 +1,7 @@
 import {
   Archive,
   FolderOpen,
+  FolderOutput,
   FolderPlus,
   Globe2,
   Layers,
@@ -49,6 +50,7 @@ type CategorySidebarProps = {
   ) => void;
   readonly onCreateCategoryAt: (parentRelativePath: string, name: string) => Promise<string | null>;
   readonly onDeleteCategory: (relativePath: string) => void;
+  readonly onExportCategory: (relativePath: string) => void;
   readonly onReorder: (
     parentRelativePath: string,
     orderedChildRelativePaths: readonly string[],
@@ -202,6 +204,7 @@ export function CategorySidebar({
   onMoveItems,
   onCreateCategoryAt,
   onDeleteCategory,
+  onExportCategory,
   onReorder,
   onRenameCategoryAt,
   presetCount = 0,
@@ -766,6 +769,24 @@ export function CategorySidebar({
           </label>
           <div className="category-context-divider" />
           <div className="category-context-actions">
+            <button
+              className="category-context-action"
+              disabled={readOnly}
+              onBlur={hideContextMenuPillIfLeavingActions}
+              onClick={() => {
+                const relativePath = contextMenu.relativePath;
+                setContextMenu(null);
+                onExportCategory(relativePath);
+              }}
+              onFocus={(event) => moveContextMenuPill(event.currentTarget, false)}
+              onMouseEnter={(event) => moveContextMenuPill(event.currentTarget, false)}
+              onMouseLeave={hideContextMenuPillIfLeavingActions}
+              role="menuitem"
+              type="button"
+            >
+              <FolderOutput size={15} />
+              <span>导出</span>
+            </button>
             <button
               className="category-context-action"
               disabled={readOnly}

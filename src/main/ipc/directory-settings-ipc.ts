@@ -6,6 +6,7 @@ import {
   readAppSettings,
   withGameDirectory,
   withPatchLibraryDirectory,
+  withPatchTools,
   withWallpaperEngineDirectory,
 } from "../../core/appearance/appearance-settings";
 import type { AsyncMutex } from "../../core/concurrency/async-mutex";
@@ -20,10 +21,13 @@ import type { AppSettings } from "../../core/state/schemas";
 import {
   type ApiResult,
   IPC_CHANNELS,
+  SelectPatchToolRequestSchema,
   SetGameDirectoryRequestSchema,
   SetPatchLibraryDirectoryRequestSchema,
+  SetPatchToolRequestSchema,
   SetWallpaperEngineDirectoryRequestSchema,
 } from "../../shared/ipc-contracts";
+import type { PatchToolPaths } from "../../shared/patch-tools";
 import { pathKey } from "../../shared/path-key";
 import { type AppPaths, type LibraryRoot, parseGameRoot, parseLibraryRoot } from "../app-paths";
 import { apiError } from "./api-result";
@@ -190,6 +194,36 @@ export async function registerDirectorySettingsIpc({
     return resolved === null ? null : parseLibraryRoot(resolved);
   };
 
+  const currentPatchTools = (): ApiResult<{ readonly patchTools: PatchToolPaths }> =>
+    state.ok
+      ? { ok: true, value: { patchTools: state.value.patchTools } }
+      : { ok: false, error: apiError(state.error.code) };
+
+  const persistPatchTool = async (
+    toolId: keyof PatchToolPaths,
+    path: string | null,
+  ): Promise<ApiResult<{ readonly patchTools: PatchToolPaths }>> =>
+    mutationMutex.runExclusive(async () => {
+      if (!state.ok) return currentPatchTools();
+      const patchTools: PatchToolPaths = { ...state.value.patchTools, [toolId]: path };
+      const saved = await saveSettings(withPatchTools(state.value, patchTools));
+      return saved.ok ? { ok: true, value: { patchTools } } : saved;
+    });
+
+  /** 只接受确实存在的 exe 文件；空串表示清除。 */
+  const resolveToolExecutable = async (value: string): Promise<string | null> => {
+    if (value.length === 0) return null;
+    try {
+      const resolved = await realpath(value);
+      const metadata = await stat(resolved);
+      return metadata.isFile() && win32.extname(resolved).toLocaleLowerCase() === ".exe"
+        ? resolved
+        : null;
+    } catch {
+      return null;
+    }
+  };
+
   ipcMain.removeHandler(IPC_CHANNELS.getGameDirectory);
   ipcMain.handle(IPC_CHANNELS.getGameDirectory, async () => currentGameDirectory());
 
@@ -275,6 +309,38 @@ export async function registerDirectorySettingsIpc({
     return nextDirectory === null
       ? { ok: false, error: apiError("PATCH_LIBRARY_INVALID") }
       : persistPatchLibraryDirectory(nextDirectory);
+  });
+
+  ipcMain.removeHandler(IPC_CHANNELS.getPatchTools);
+  ipcMain.handle(IPC_CHANNELS.getPatchTools, async () => currentPatchTools());
+
+  ipcMain.removeHandler(IPC_CHANNELS.setPatchTool);
+  ipcMain.handle(IPC_CHANNELS.setPatchTool, async (_event, input: unknown) => {
+    const parsed = SetPatchToolRequestSchema.safeParse(input);
+    if (!parsed.success) return { ok: false, error: apiError("INVALID_INPUT") };
+    const requested = parsed.data.path.trim();
+    const executable = await resolveToolExecutable(requested);
+    if (requested.length > 0 && executable === null) {
+      return { ok: false, error: apiError("PATCH_TOOL_INVALID") };
+    }
+    return persistPatchTool(parsed.data.toolId, executable);
+  });
+
+  ipcMain.removeHandler(IPC_CHANNELS.selectPatchTool);
+  ipcMain.handle(IPC_CHANNELS.selectPatchTool, async (_event, input: unknown) => {
+    const parsed = SelectPatchToolRequestSchema.safeParse(input);
+    if (!parsed.success) return { ok: false, error: apiError("INVALID_INPUT") };
+    const selection = await dialog.showOpenDialog(window, {
+      filters: [{ name: "可执行文件", extensions: ["exe"] }],
+      properties: ["openFile"],
+    });
+    if (selection.canceled) return currentPatchTools();
+    const selected = selection.filePaths[0];
+    if (selected === undefined) return { ok: false, error: apiError("INVALID_INPUT") };
+    const executable = await resolveToolExecutable(selected);
+    return executable === null
+      ? { ok: false, error: apiError("PATCH_TOOL_INVALID") }
+      : persistPatchTool(parsed.data.toolId, executable);
   });
 
   return {

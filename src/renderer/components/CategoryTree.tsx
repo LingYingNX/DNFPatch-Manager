@@ -3,9 +3,10 @@ import type { CategoryFolderStyle } from "../../shared/category-styles";
 import type { ChildCategory } from "../../shared/library-dto";
 import { isPathWithin } from "../../shared/path-key";
 import {
-  decodeWorkspaceItemDrag,
+  endNativeWorkspaceDrag,
   isWorkspaceItemsDrag,
-  LIBRARY_ITEMS_DRAG_TYPE,
+  readWorkspaceItemDrag,
+  workspaceItemDropEffect,
 } from "../workspace/item-drag";
 import type { WorkspaceItemReference } from "../workspace/model";
 
@@ -265,7 +266,7 @@ export function CategoryTree({
                   onDragEnter={(event) => {
                     if (readOnly || !isWorkspaceItemsDrag(event.dataTransfer)) return;
                     event.preventDefault();
-                    event.dataTransfer.dropEffect = "move";
+                    event.dataTransfer.dropEffect = workspaceItemDropEffect(event.dataTransfer);
                     onItemDragOver(category.relativePath);
                   }}
                   onDragLeave={(event) => {
@@ -280,17 +281,16 @@ export function CategoryTree({
                   onDragOver={(event) => {
                     event.preventDefault();
                     if (readOnly || !isWorkspaceItemsDrag(event.dataTransfer)) return;
-                    event.dataTransfer.dropEffect = "move";
+                    event.dataTransfer.dropEffect = workspaceItemDropEffect(event.dataTransfer);
                     onItemDragOver(category.relativePath);
                   }}
                   onDrop={(event) => {
                     event.preventDefault();
                     onItemDragLeave();
-                    if (readOnly) return;
-                    const items = decodeWorkspaceItemDrag(
-                      event.dataTransfer.getData(LIBRARY_ITEMS_DRAG_TYPE),
-                    );
-                    if (items.length > 0) onMoveItems(category.relativePath, items);
+                    const items = readWorkspaceItemDrag(event.dataTransfer);
+                    endNativeWorkspaceDrag();
+                    if (readOnly || items.length === 0) return;
+                    onMoveItems(category.relativePath, items);
                   }}
                   onKeyDown={(event) => {
                     if (event.target !== event.currentTarget) {

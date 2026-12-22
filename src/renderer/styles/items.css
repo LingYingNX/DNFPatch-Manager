@@ -464,12 +464,12 @@
   opacity: 0;
   pointer-events: none;
   transition:
-    top 110ms cubic-bezier(0.2, 0.8, 0.2, 1),
-    left 110ms cubic-bezier(0.2, 0.8, 0.2, 1),
-    width 110ms cubic-bezier(0.2, 0.8, 0.2, 1),
-    height 110ms cubic-bezier(0.2, 0.8, 0.2, 1),
-    opacity 90ms ease,
-    background-color 90ms ease;
+    top 55ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    left 55ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    width 55ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    height 55ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 45ms ease,
+    background-color 45ms ease;
 }
 
 .item-context-menu-pill[data-danger="true"] {

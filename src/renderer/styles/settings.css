@@ -1,6 +1,7 @@
 .settings-dialog-panel {
   width: min(675px, calc(100vw - 48px));
-  height: min(450px, calc(100vh - 48px));
+  /* 常规设置多了「补丁制作工具」三行，450px 会把最后一行挤到滚动区外。 */
+  height: min(560px, calc(100vh - 48px));
   border: 1px solid color-mix(in srgb, var(--color-border-strong) 82%, transparent);
   border-radius: var(--radius-dialog);
   background: color-mix(in srgb, var(--color-surface) 68%, transparent);
@@ -247,6 +248,41 @@
   color: var(--color-text-primary);
   background: color-mix(in srgb, var(--color-primary) 25%, var(--color-surface));
   box-shadow: 0 0 16px color-mix(in srgb, var(--color-primary) 20%, transparent);
+}
+
+/* 补丁制作工具：三行共用一套紧凑行几何，行距与控件高度都比目录设置更小。 */
+.settings-tool-list {
+  display: grid;
+  gap: 8px;
+}
+
+.settings-path-row-compact {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.settings-path-prefix {
+  min-width: 34px;
+  color: var(--color-text-secondary);
+  font-size: var(--font-sm);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.settings-path-row-compact .settings-path-input,
+.settings-path-row-compact .settings-browse-button {
+  height: var(--compact-control);
+}
+
+.settings-path-row-compact .settings-path-input {
+  padding: 0 10px;
+  font-size: var(--font-sm);
+}
+
+.settings-browse-button-compact {
+  min-width: 64px;
+  padding: 0 10px;
+  font-size: var(--font-sm);
 }
 
 .settings-update-card {
@@ -1666,6 +1702,11 @@
 
   .settings-path-row {
     grid-template-columns: 1fr;
+  }
+
+  /* 工具行保持「简称 + 输入 + 浏览」三列：简称单独占一行没有意义。 */
+  .settings-path-row-compact {
+    grid-template-columns: auto minmax(0, 1fr) auto;
   }
 
   .settings-browse-button {

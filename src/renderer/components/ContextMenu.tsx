@@ -16,6 +16,8 @@ export type ContextMenuAction = {
   readonly onClick: () => void;
   readonly separatorBefore?: boolean;
   readonly shortcut?: string;
+  /** 纯容器项：点击只展开子菜单，不关闭菜单、不执行 onClick。 */
+  readonly submenuOnly?: boolean;
 };
 
 type ContextMenuProps = {
@@ -188,6 +190,11 @@ function MenuList({
         const hasChildren = children.length > 0;
         const expanded = hasChildren && pathIsOpen(openPath, actionPath);
         const runAction = (): void => {
+          // 纯容器项点击只展开子菜单，不关闭菜单也不触发 onClick。
+          if (hasChildren && action.submenuOnly === true) {
+            setOpenPath(actionPath);
+            return;
+          }
           onClose();
           action.onClick();
         };

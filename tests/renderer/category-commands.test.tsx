@@ -179,6 +179,48 @@ describe("category commands", () => {
     await waitFor(() => expect(request).toEqual({ relativePath: "分类A", confirmed: false }));
   });
 
+  it("exports the folder from the context menu above rename", async () => {
+    let request: Parameters<DnfApi["exportCategory"]>[0] | undefined;
+    const api: DnfApi = {
+      ...createFakeApi(WORKSPACE_SNAPSHOT),
+      exportCategory: async (input) => {
+        request = input;
+        return { ok: true, value: { canceled: false, exportedCount: 3, folderName: "分类A" } };
+      },
+    };
+    render(<App api={api} />);
+    const category = await screen.findByRole("button", { name: "分类A" });
+    fireEvent.contextMenu(category, { clientX: 20, clientY: 20 });
+
+    const exportItem = screen.getByRole("menuitem", { name: "导出" });
+    const rename = screen.getByRole("menuitem", { name: "重命名" });
+    expect(exportItem.compareDocumentPosition(rename)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+
+    fireEvent.click(exportItem);
+
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    await waitFor(() => expect(request).toEqual({ relativePath: "分类A" }));
+    expect(await screen.findByText("已导出 3 个补丁到「分类A」。")).toBeInTheDocument();
+  });
+
+  it("shows no export notice when the folder picker is canceled", async () => {
+    const api: DnfApi = {
+      ...createFakeApi(WORKSPACE_SNAPSHOT),
+      exportCategory: async () => ({
+        ok: true,
+        value: { canceled: true, exportedCount: 0, folderName: "" },
+      }),
+    };
+    render(<App api={api} />);
+    const category = await screen.findByRole("button", { name: "分类A" });
+    fireEvent.contextMenu(category, { clientX: 20, clientY: 20 });
+
+    fireEvent.click(screen.getByRole("menuitem", { name: "导出" }));
+
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+    expect(screen.queryByText(/已导出/u)).not.toBeInTheDocument();
+  });
+
   it("renames the folder targeted by the context menu", async () => {
     let request: Parameters<DnfApi["renameCategory"]>[0] | undefined;
     const api: DnfApi = {

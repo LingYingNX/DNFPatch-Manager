@@ -5,6 +5,7 @@ import {
   CategoryFolderStyleColorsSchema,
   CategoryFolderStylesSchema,
 } from "../../shared/category-styles";
+import { emptyPatchToolPaths, PatchToolPathsSchema } from "../../shared/patch-tools";
 
 export const RecycleEntrySchema = z.object({
   id: z.string().uuid(),
@@ -132,6 +133,8 @@ export const AppSettingsSchema = z.object({
   patchLibraryDirectory: z.string().max(32767).nullable().default(null),
   /** 用户手动指定的 Wallpaper Engine 位置（安装目录、创意工坊 431960 或壁纸项目文件夹）。 */
   wallpaperEngineDirectory: z.string().max(32767).nullable().default(null),
+  /** 右键「打开方式」里三种补丁制作工具的 exe 路径；未配置的保持 null。 */
+  patchTools: PatchToolPathsSchema.default(emptyPatchToolPaths()),
   appearance: AppearanceSettingsSchema.default(defaultAppearanceSettings()),
 });
 
@@ -143,6 +146,7 @@ export function defaultAppSettings(): AppSettings {
     gameDirectory: null,
     patchLibraryDirectory: null,
     wallpaperEngineDirectory: null,
+    patchTools: emptyPatchToolPaths(),
     appearance: defaultAppearanceSettings(),
   };
 }

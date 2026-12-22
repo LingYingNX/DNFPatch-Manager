@@ -21,6 +21,7 @@ import {
   createWallpaperStateStore,
   readWallpaperState,
 } from "../../src/core/wallpapers/wallpaper-state";
+import { emptyPatchToolPaths } from "../../src/shared/patch-tools";
 
 const temporaryDirectories: string[] = [];
 
@@ -51,6 +52,7 @@ describe("appearance state", () => {
         gameDirectory: "D:\\DNF",
         patchLibraryDirectory: null,
         wallpaperEngineDirectory: null,
+        patchTools: emptyPatchToolPaths(),
         appearance: defaultAppearanceSettings(),
       },
     });
@@ -90,6 +92,7 @@ describe("appearance state", () => {
         gameDirectory: null,
         patchLibraryDirectory: null,
         wallpaperEngineDirectory: null,
+        patchTools: emptyPatchToolPaths(),
         appearance: defaultAppearanceSettings(),
       },
     });
@@ -126,6 +129,7 @@ describe("appearance state", () => {
         gameDirectory: null,
         patchLibraryDirectory: null,
         wallpaperEngineDirectory: null,
+        patchTools: emptyPatchToolPaths(),
         appearance: {
           ...defaultAppearanceSettings(),
           navigationFontColor: "#12AB34",
@@ -245,6 +249,7 @@ describe("appearance state", () => {
       gameDirectory: null,
       patchLibraryDirectory: null,
       wallpaperEngineDirectory: null,
+      patchTools: emptyPatchToolPaths(),
       appearance: { ...defaultAppearanceSettings(), theme: "glass" as const },
     };
 
@@ -258,6 +263,7 @@ describe("appearance state", () => {
       gameDirectory: null,
       patchLibraryDirectory: null,
       wallpaperEngineDirectory: null,
+      patchTools: emptyPatchToolPaths(),
       appearance: { ...defaultAppearanceSettings(), opacity: 72 },
     };
 

@@ -14,7 +14,11 @@ Electron 主进程、预加载桥、渲染进程 React UI 与共享类型。补�
 | `src/main/desktop-runtime.ts` | 当前补丁库的 module graph（扫描、分组、安装、预览、设置 binding） |
 | `src/main/library/library-read-model.ts` | 分类/组详情的读取编排：状态读取、live member、安装/预览装饰与 BK2 预览调度 |
 | `src/main/desktop-session.ts` | 当前库的启动、切换、handler 重注册与 runtime dispose |
-| `src/main/ipc/directory-settings-ipc.ts` | `AppSettingsBinding` 与游戏目录/补丁资源库目录的 validate、in-use guard、persist |
+| `src/main/ipc/directory-settings-ipc.ts` | `AppSettingsBinding` 与游戏目录/补丁资源库目录/补丁制作工具 exe 路径的 validate、in-use guard、persist |
+| `src/main/ipc/patch-tool-launcher.ts` | 右键「打开方式」启动外部补丁制作工具的唯一入口（detached 子进程，补丁路径作为独立参数） |
+| `src/main/ipc/patch-drag-ipc.ts` | 卡片拖出到桌面/QQ 等外部程序：校验库内补丁后调用 `webContents.startDrag`（icon 必须非空） |
+| `src/core/library/category-export.ts` | 分类右键「导出」：递归复制分类下 `.npk`/`.bk2` 到目标同名文件夹，保留原文件 |
+| `src/main/ipc/category-export-ipc.ts` | 分类导出 IPC：目录选择框 + `exportCategoryPatches` |
 | `src/main/library-schemes.ts` | 自定义 scheme（`dnf-asset:` / `dnf-library:` / `dnf-wallpaper:`）与特权声明，须与 `renderer/index.html` 的 CSP 同源 |
 | `src/main/wallpaper-engine-protocol.ts` | `dnf-wallpaper:` 协议：只服务已扫描 Wallpaper Engine 项目目录内的预览图、视频与网页壁纸资源；扫描根来自设置里手动指定的 `wallpaperEngineDirectory`（不自动探测 Steam） |
 | `src/main/library/video-preview-generator.ts` | BK2 预览生成：探测本机外部转换器，产出同名 JPG 封面与 MP4 |
@@ -84,8 +88,11 @@ pnpm build
 - 库根切换统一经 `DesktopSession`/`DesktopRuntime`；`registerIpc` 只注册 handler，不在 handler registry 里构建 service graph。
 - 移动、回收和分类删除不得各自判断 `GAME_DIRECTORY_REQUIRED`；统一经 `LibraryLifecycleService`，安装不可用时由 module 内部降级。
 - 外观相关 CSS 变量由 `src/renderer/workspace/useAppearance.ts` 统一写入，不要在组件里另起变量名。
+- 补丁右键「打开方式」的三项工具（EX / ES / 黑猫）路径存在 `settings.json` 的 `patchTools`，未配置时菜单项必须保持禁用；启动外部工具只走 `src/main/ipc/patch-tool-launcher.ts`，不要在 handler 里直接 `spawn`（`tests/integration/patch-tools-ipc.test.ts` 依赖该模块可替换）。
 - 分类排序：`scanCategory` / `scanCategoryTree` 的 `savedOrders` 是显示顺序的唯一输入。改名、新建或固化同级顺序前必须传入 `categoryOrder.getAll()` 的结果；未记录的分类会回落到 `byName`，不能只改顺序记录而不迁移或固化。回归测试要覆盖“从未排序过”和“陈旧且不完整记录”两类场景（见 ERR-20260920-004 / ERR-20260920-005）。
 - 分类改名/移动必须调用 `core/application/category-relocation-service.ts`，同时迁移安装记录、组、预览、预设、排序与样式；不要只重命名目录。
+- 补丁卡片拖出（带 `.npk`/`.bk2`）统一走 `webContents.startDrag`（`src/main/ipc/patch-drag-ipc.ts`）：`icon` 为空时 Electron 会静默不启动拖拽；原生拖拽回窗口的 drop 事件晚于 `startDrag` 返回，`item-drag.ts` 的拖拽会话必须延迟清理，drop 处理器用 `readWorkspaceItemDrag` 读取项目、`workspaceItemDropEffect` 设置 `copy`，不要各自 `getData`。纯组卡片没有实体文件，仍走 HTML5 自定义 MIME。
+- 分类右键「导出」是复制语义，必须走 `core/library/category-export.ts` 并保持只复制补丁文件；导出位置在补丁库或源文件夹内部时拒绝。
 
 ## 视频补丁（BK2）
 

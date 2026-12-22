@@ -14,8 +14,10 @@ import {
   Users,
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
+import { PATCH_TOOLS } from "../../shared/patch-tools";
 import type { AppUpdate } from "../workspace/useAppUpdate";
 import type { DirectorySetting, DirectorySettings } from "../workspace/useDirectorySettings";
+import type { PatchToolSetting, PatchTools } from "../workspace/usePatchTools";
 import { Dialog } from "./Dialog";
 import { CommandButton } from "./primitives";
 
@@ -32,6 +34,7 @@ type Props = {
   readonly directorySettings: DirectorySettings;
   readonly onClose: () => void;
   readonly onOpenExternalUrl: (url: SupportUrl) => void;
+  readonly patchTools: PatchTools;
   readonly update: AppUpdate;
 };
 
@@ -52,6 +55,28 @@ function useDirectoryDraft(setting: DirectorySetting, allowEmpty = false) {
     if (nextDirectory === rejectedCommit) return;
     void setting.save(nextDirectory).then((accepted) => {
       setRejectedCommit(accepted ? null : nextDirectory);
+    });
+  };
+
+  return { commit, draft, setDraft };
+}
+
+/** 补丁工具路径同样支持手输与浏览；输入框留空即清除该工具的绑定。 */
+function usePatchToolDraft(setting: PatchToolSetting) {
+  const [draft, setDraft] = useState(setting.path ?? "");
+  const [rejectedCommit, setRejectedCommit] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDraft(setting.path ?? "");
+    setRejectedCommit(null);
+  }, [setting.path]);
+
+  const commit = (): void => {
+    const nextPath = draft.trim();
+    if (nextPath === (setting.path ?? "")) return;
+    if (nextPath === rejectedCommit) return;
+    void setting.save(nextPath).then((accepted) => {
+      setRejectedCommit(accepted ? null : nextPath);
     });
   };
 
@@ -164,6 +189,56 @@ function ReleaseNotes({ lines }: { readonly lines: readonly string[] }): React.J
   flushBullets();
 
   return <>{blocks}</>;
+}
+
+function PatchToolRow({
+  setting,
+  tool,
+}: {
+  readonly setting: PatchToolSetting;
+  readonly tool: (typeof PATCH_TOOLS)[number];
+}): React.JSX.Element {
+  const draft = usePatchToolDraft(setting);
+  const inputId = `patch-tool-${tool.id}`;
+  return (
+    <div className="settings-path-row settings-path-row-compact">
+      <span aria-hidden="true" className="settings-path-prefix">
+        {tool.label}
+      </span>
+      <input
+        aria-label={`${tool.label} 程序路径`}
+        className="settings-path-input"
+        disabled={setting.busy}
+        id={inputId}
+        onBlur={draft.commit}
+        onChange={(event) => draft.setDraft(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            draft.commit();
+          }
+        }}
+        placeholder="未设置，点击浏览选择 exe"
+        spellCheck={false}
+        type="text"
+        value={draft.draft}
+      />
+      <CommandButton
+        aria-label={`浏览 ${tool.label} 程序`}
+        className="settings-browse-button settings-browse-button-compact"
+        disabled={setting.busy}
+        icon={<Folder size={14} />}
+        loading={setting.busy}
+        onClick={async () => {
+          const selected = await setting.select();
+          if (selected !== null) draft.setDraft(selected);
+        }}
+        title={`浏览 ${tool.label} 程序`}
+      >
+        浏览
+      </CommandButton>
+    </div>
+  );
 }
 
 function updateStatusText(update: AppUpdate): string | null {
@@ -355,6 +430,21 @@ export function SettingsDialog(props: Props): React.JSX.Element {
                     >
                       浏览
                     </CommandButton>
+                  </div>
+                </section>
+                <section className="settings-detail-section">
+                  <div className="settings-detail-heading">
+                    <h3>补丁制作工具</h3>
+                    <p>设置后可在补丁右键菜单的「打开方式」里直接用该工具打开补丁。</p>
+                  </div>
+                  <div className="settings-tool-list">
+                    {PATCH_TOOLS.map((tool) => (
+                      <PatchToolRow
+                        key={tool.id}
+                        setting={props.patchTools.tools[tool.id]}
+                        tool={tool}
+                      />
+                    ))}
                   </div>
                 </section>
               </div>

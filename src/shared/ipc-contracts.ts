@@ -16,6 +16,7 @@ import {
 } from "./library-dto";
 import type { LibraryChangedEvent } from "./library-events";
 import { isLibraryPatchPath } from "./library-patch-extensions";
+import { PatchToolIdSchema, type PatchToolPaths } from "./patch-tools";
 import { pathKey } from "./path-key";
 import type {
   AddItemsToPresetRequest,
@@ -94,6 +95,18 @@ export const SetPatchLibraryDirectoryRequestSchema = z.object({
 });
 export const SetWallpaperEngineDirectoryRequestSchema = z.object({
   wallpaperEngineDirectory: z.string().trim().max(32767),
+});
+export const SetPatchToolRequestSchema = z.object({
+  toolId: PatchToolIdSchema,
+  /** 空串表示清除该工具的路径。 */
+  path: z.string().trim().max(32767),
+});
+export const SelectPatchToolRequestSchema = z.object({
+  toolId: PatchToolIdSchema,
+});
+export const OpenPatchWithToolRequestSchema = z.object({
+  relativePath: ItemRelativePathSchema,
+  toolId: PatchToolIdSchema,
 });
 export const OpenExternalUrlRequestSchema = z.object({
   url: z.union([
@@ -215,6 +228,12 @@ export const ImportDroppedPatchesRequestSchema = z.object({
 export const RevealPatchRequestSchema = z.object({
   relativePath: ItemRelativePathSchema,
 });
+export const StartPatchDragRequestSchema = z.object({
+  relativePaths: z.array(ItemRelativePathSchema).min(1).max(500),
+});
+export const ExportCategoryRequestSchema = z.object({
+  relativePath: ItemRelativePathSchema,
+});
 
 export const CategoryOrderRequestSchema = z
   .object({
@@ -288,6 +307,8 @@ export const IPC_CHANNELS = {
   scanGroup: "library:scan-group",
   importDroppedPatches: "library:import-dropped-patches",
   revealPatch: "library:reveal-patch",
+  startPatchDrag: "library:start-patch-drag",
+  exportCategory: "library:export-category",
   setCategoryOrder: "library:set-category-order",
   getCategoryStyles: "library:get-category-styles",
   setCategoryStyle: "library:set-category-style",
@@ -320,6 +341,10 @@ export const IPC_CHANNELS = {
   getPatchLibraryDirectory: "library:get-patch-directory",
   selectPatchLibraryDirectory: "library:select-patch-directory",
   setPatchLibraryDirectory: "library:set-patch-directory",
+  getPatchTools: "settings:get-patch-tools",
+  selectPatchTool: "settings:select-patch-tool",
+  setPatchTool: "settings:set-patch-tool",
+  openPatchWithTool: "library:open-patch-with-tool",
   openExternalUrl: "system:open-external-url",
   getWindowState: "window:get-state",
   minimizeWindow: "window:minimize",
@@ -368,6 +393,16 @@ export type DnfApi = {
   readonly revealPatch: (
     request: z.input<typeof RevealPatchRequestSchema>,
   ) => Promise<ApiResult<{ readonly revealed: true }>>;
+  readonly startPatchDrag: (
+    request: z.input<typeof StartPatchDragRequestSchema>,
+  ) => Promise<ApiResult<{ readonly started: true }>>;
+  readonly exportCategory: (request: z.input<typeof ExportCategoryRequestSchema>) => Promise<
+    ApiResult<{
+      readonly canceled: boolean;
+      readonly exportedCount: number;
+      readonly folderName: string;
+    }>
+  >;
   readonly setCategoryOrder: (
     request: z.input<typeof CategoryOrderRequestSchema>,
   ) => Promise<ApiResult<{ readonly orderedCount: number }>>;
@@ -459,6 +494,16 @@ export type DnfApi = {
   readonly setPatchLibraryDirectory: (
     request: z.input<typeof SetPatchLibraryDirectoryRequestSchema>,
   ) => Promise<ApiResult<{ readonly patchLibraryDirectory: string }>>;
+  readonly getPatchTools: () => Promise<ApiResult<{ readonly patchTools: PatchToolPaths }>>;
+  readonly selectPatchTool: (
+    request: z.input<typeof SelectPatchToolRequestSchema>,
+  ) => Promise<ApiResult<{ readonly patchTools: PatchToolPaths }>>;
+  readonly setPatchTool: (
+    request: z.input<typeof SetPatchToolRequestSchema>,
+  ) => Promise<ApiResult<{ readonly patchTools: PatchToolPaths }>>;
+  readonly openPatchWithTool: (
+    request: z.input<typeof OpenPatchWithToolRequestSchema>,
+  ) => Promise<ApiResult<{ readonly opened: true }>>;
   readonly getWallpaperEngineDirectory: () => Promise<
     ApiResult<{ readonly wallpaperEngineDirectory: string | null }>
   >;
