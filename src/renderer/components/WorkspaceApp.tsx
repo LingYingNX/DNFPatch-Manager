@@ -468,7 +468,7 @@ export function WorkspaceApp({ client }: WorkspaceAppProps): React.JSX.Element {
       />
       {settingsOpen ? (
         <SettingsDialog
-          currentVersion={client?.appInfo.version ?? "1.3.3"}
+          currentVersion={client?.appInfo.version ?? "1.3.4"}
           directorySettings={directorySettings}
           onClose={() => setSettingsOpen(false)}
           onOpenExternalUrl={(url) => {

@@ -1,5 +1,5 @@
 <!-- FOR AI AGENTS - Human readability is a side effect, not a goal -->
-<!-- Managed by agent: keep sections and order; edit content, not structure. Last updated: 2026-12-15 -->
+<!-- Managed by agent: keep sections and order; edit content, not structure. Last updated: 2026-12-22 -->
 
 # AGENTS.md
 
