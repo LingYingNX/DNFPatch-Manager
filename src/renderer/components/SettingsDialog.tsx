@@ -435,7 +435,6 @@ export function SettingsDialog(props: Props): React.JSX.Element {
                 <section className="settings-detail-section">
                   <div className="settings-detail-heading">
                     <h3>补丁制作工具</h3>
-                    <p>设置后可在补丁右键菜单的「打开方式」里直接用该工具打开补丁。</p>
                   </div>
                   <div className="settings-tool-list">
                     {PATCH_TOOLS.map((tool) => (

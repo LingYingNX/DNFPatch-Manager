@@ -1,7 +1,6 @@
 .settings-dialog-panel {
   width: min(675px, calc(100vw - 48px));
-  /* 常规设置多了「补丁制作工具」三行，450px 会把最后一行挤到滚动区外。 */
-  height: min(560px, calc(100vh - 48px));
+  height: min(450px, calc(100vh - 48px));
   border: 1px solid color-mix(in srgb, var(--color-border-strong) 82%, transparent);
   border-radius: var(--radius-dialog);
   background: color-mix(in srgb, var(--color-surface) 68%, transparent);
@@ -130,12 +129,12 @@
 
 .settings-detail-section {
   display: grid;
-  gap: 18px;
+  gap: var(--space-2);
 }
 
 .settings-detail-sections {
   display: grid;
-  gap: 28px;
+  gap: var(--space-4);
 }
 
 .settings-detail-heading {
@@ -150,14 +149,6 @@
   /* 原 650：font-synthesis:none + Microsoft YaHei 只有 400/700 两档，
      650 本就被字体匹配算法落到 Bold，写成 700 观感不变、去掉非标准档位。 */
   font-weight: 700;
-}
-
-.settings-detail-heading p {
-  max-width: 620px;
-  margin: 0;
-  color: var(--color-text-tertiary);
-  font-size: var(--font-sm);
-  line-height: 1.6;
 }
 
 .settings-empty-state {

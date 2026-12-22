@@ -19,6 +19,7 @@ describe("patch tool settings", () => {
     for (const label of ["EX", "ES", "黑猫"]) {
       expect(await screen.findByRole("textbox", { name: `${label} 程序路径` })).toBeVisible();
     }
+    expect(screen.queryByText(/设置后可在补丁右键菜单/u)).not.toBeInTheDocument();
   });
 
   it("saves a manually entered exe path on blur", async () => {
