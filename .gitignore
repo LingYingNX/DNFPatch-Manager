@@ -33,3 +33,5 @@ tools/bink2nvenc/
 Bink2VideoToMP4-NVENC-main/
 # 本地生成的官方索引检测快照：体积大，不入库。
 DNF补丁检测_官方索引_*/
+# 本地 Serena 记忆工作副本，不入库。
+.serena/
