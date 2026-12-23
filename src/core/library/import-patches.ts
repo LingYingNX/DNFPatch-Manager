@@ -3,6 +3,7 @@ import { win32 } from "node:path";
 import type { LibraryRoot } from "../../main/app-paths";
 import { isLibraryPatchPath } from "../../shared/library-patch-extensions";
 import { err, ok, type Result } from "../../shared/result";
+import { mapWithConcurrency } from "../concurrency/bounded-map";
 import { copyFileAtomic } from "../filesystem/copy-file-atomic";
 import {
   executeFileTransaction,
@@ -37,6 +38,8 @@ type ImportCandidate = {
   readonly relativePath: string;
 };
 
+const IMPORT_CONCURRENCY = 4;
+
 export async function importPatches(
   request: ImportPatchesRequest,
 ): Promise<Result<ImportPatchesResult, ImportPatchesError>> {
@@ -70,20 +73,18 @@ export async function importPatches(
 
     const importCandidates: ImportCandidate[] = [];
     const duplicateRelativePaths: string[] = [];
-    const checks = await Promise.all(
-      candidates.map(async (candidate) => {
-        if (!(await pathExists(candidate.targetPath))) {
-          return { candidate, kind: "import" as const };
-        }
-        const [sourceHash, targetHash] = await Promise.all([
-          hashFile(candidate.sourcePath),
-          hashFile(candidate.targetPath),
-        ]);
-        return sourceHash === targetHash
-          ? { candidate, kind: "duplicate" as const }
-          : { candidate, kind: "conflict" as const };
-      }),
-    );
+    const checks = await mapWithConcurrency(candidates, IMPORT_CONCURRENCY, async (candidate) => {
+      if (!(await pathExists(candidate.targetPath))) {
+        return { candidate, kind: "import" as const };
+      }
+      const [sourceHash, targetHash] = await Promise.all([
+        hashFile(candidate.sourcePath),
+        hashFile(candidate.targetPath),
+      ]);
+      return sourceHash === targetHash
+        ? { candidate, kind: "duplicate" as const }
+        : { candidate, kind: "conflict" as const };
+    });
     for (const check of checks) {
       if (check.kind === "conflict") {
         return err({ code: "TARGET_CONFLICT", relativePath: check.candidate.relativePath });
@@ -92,12 +93,48 @@ export async function importPatches(
       else duplicateRelativePaths.push(check.candidate.relativePath);
     }
 
-    const steps: FileTransactionStep[] = importCandidates.map(
-      (candidate): FileTransactionStep => ({
-        apply: () => copyFileAtomic(candidate.sourcePath, candidate.targetPath),
-        compensate: () => rm(candidate.targetPath, { force: true }),
-      }),
-    );
+    const steps: FileTransactionStep[] =
+      importCandidates.length === 0
+        ? []
+        : [
+            {
+              label: "import-patches-copy",
+              paths: importCandidates.map((candidate) => candidate.targetPath),
+              apply: async () => {
+                const copiedTargets: string[] = [];
+                const outcomes = await mapWithConcurrency(
+                  importCandidates,
+                  IMPORT_CONCURRENCY,
+                  async (candidate) => {
+                    try {
+                      await copyFileAtomic(candidate.sourcePath, candidate.targetPath);
+                      copiedTargets.push(candidate.targetPath);
+                      return { ok: true as const };
+                    } catch (error) {
+                      return { ok: false as const, error };
+                    }
+                  },
+                );
+                const failure = outcomes.find(
+                  (outcome): outcome is { readonly ok: false; readonly error: unknown } =>
+                    !outcome.ok,
+                );
+                if (failure !== undefined) {
+                  await Promise.all(
+                    copiedTargets.map((targetPath) => rm(targetPath, { force: true })),
+                  );
+                  throw failure.error instanceof Error
+                    ? failure.error
+                    : new Error("Import copy failed");
+                }
+              },
+              compensate: async () => {
+                await Promise.all(
+                  importCandidates.map((candidate) => rm(candidate.targetPath, { force: true })),
+                );
+              },
+            },
+          ];
     const transaction = await executeFileTransaction(steps);
     if (!transaction.ok) {
       return transaction;

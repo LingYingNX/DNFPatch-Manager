@@ -11,7 +11,7 @@ import {
   emptyPreviewState,
   type InstallationState,
 } from "../../core/state/schemas";
-import type { CategorySnapshot, GroupSnapshot } from "../../shared/library-dto";
+import type { CategorySnapshot, ChildCategory, GroupSnapshot } from "../../shared/library-dto";
 import { err, ok, type Result } from "../../shared/result";
 import type { LibraryRoot } from "../app-paths";
 import {
@@ -21,7 +21,7 @@ import {
   decorateSnapshotWithPreviews,
 } from "../ipc/decorate-snapshot";
 import type { ScanCache } from "./scan-cache";
-import type { ScanIndex, ScanIndexState } from "./scan-index";
+import type { ScanIndexOf, ScanIndexState } from "./scan-index";
 import { collectMissingVideoPreviews, type VideoPreviewScheduler } from "./video-preview-scheduler";
 
 export type LibraryReadError =
@@ -51,12 +51,18 @@ type LibraryReadModelOptions = {
   readonly previews: PreviewService;
   readonly readOnly: boolean;
   readonly scanCache: ScanCache;
-  readonly scanIndex?: {
-    readonly flat: ScanIndex;
-    readonly tree: ScanIndex;
-  };
+  readonly scanIndex?: ScanIndexOf;
   readonly videoPreviewScheduler: Pick<VideoPreviewScheduler, "schedule">;
 };
+
+const CATEGORY_INDEX_MIN_ITEMS = 64;
+
+function categoryTreeItemCount(categories: readonly ChildCategory[]): number {
+  return categories.reduce(
+    (total, category) => total + 1 + categoryTreeItemCount(category.childCategories),
+    0,
+  );
+}
 
 export function createLibraryReadModel({
   categoryOrder,
@@ -88,35 +94,49 @@ export function createLibraryReadModel({
         savedOrders: savedOrdersValue,
         groups: groupsForScan,
       });
-      const rootIndex =
-        request.relativePath === "" && scanIndex !== undefined
-          ? request.includeDescendants
-            ? scanIndex.tree
-            : scanIndex.flat
-          : null;
+      const indexes = scanIndex === undefined ? null : scanIndex(request.relativePath);
+      const index =
+        indexes === null ? null : request.includeDescendants ? indexes.tree : indexes.flat;
       const indexState: ScanIndexState = {
         groupsKey: JSON.stringify(groupsForScan),
         savedOrdersKey: JSON.stringify(savedOrdersValue),
       };
       const liveMemberPaths = new Map<string, readonly string[]>();
-      const scanned = await scanCache.getOrLoad(scanKey, async () => {
-        if (rootIndex !== null) {
-          const restored = await rootIndex.load(indexState);
-          if (restored !== null) return ok(restored);
-        }
-        const snapshotFingerprint = rootIndex === null ? null : await rootIndex.fingerprint();
-        const result = await scanCategory(libraryRoot, request.relativePath, {
-          includeDescendants: request.includeDescendants,
-          savedOrders: savedOrdersValue,
-          ...(groupsForScan === null ? {} : { groupsState: groupsForScan }),
-          ...(groupsForScan === null ? { groups } : {}),
-          liveMemberPaths,
-        });
-        if (rootIndex !== null && result.ok && !readOnly && snapshotFingerprint !== null) {
-          void rootIndex.save(result.value, indexState, snapshotFingerprint).catch(() => undefined);
-        }
-        return result;
-      });
+      const scanned = await scanCache.getOrLoad(
+        scanKey,
+        async () => {
+          if (index !== null) {
+            const restored = await index.load(indexState);
+            if (restored !== null) return ok(restored);
+          }
+          const snapshotFingerprint = index === null ? null : await index.fingerprint();
+          const result = await scanCategory(libraryRoot, request.relativePath, {
+            includeDescendants: request.includeDescendants,
+            savedOrders: savedOrdersValue,
+            ...(groupsForScan === null ? {} : { groupsState: groupsForScan }),
+            ...(groupsForScan === null ? { groups } : {}),
+            liveMemberPaths,
+          });
+          const shouldPersistIndex =
+            result.ok &&
+            (request.relativePath === "" ||
+              result.value.patches.length +
+                result.value.groups.length +
+                categoryTreeItemCount(result.value.childCategories) >=
+                CATEGORY_INDEX_MIN_ITEMS);
+          if (
+            index !== null &&
+            shouldPersistIndex &&
+            !readOnly &&
+            snapshotFingerprint !== null &&
+            result.ok
+          ) {
+            void index.save(result.value, indexState, snapshotFingerprint).catch(() => undefined);
+          }
+          return result;
+        },
+        { kind: "category", relativePath: request.relativePath },
+      );
       if (!scanned.ok) return scanned;
       if (!installation.ok && !readOnly) return installation;
       if (!previewState.ok && !readOnly) return previewState;
@@ -175,6 +195,7 @@ export function createLibraryReadModel({
         ? await scanCache.getOrLoad(
             JSON.stringify({ kind: "group", groupId, groups: groupState.value }),
             () => scanGroup(libraryRoot, groupId, { groups }),
+            { kind: "group" },
           )
         : await scanGroup(libraryRoot, groupId, { groups });
       if (!scanned.ok) return scanned;

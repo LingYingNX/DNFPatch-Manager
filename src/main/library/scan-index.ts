@@ -2,8 +2,10 @@ import { createHash } from "node:crypto";
 import { readdir, stat } from "node:fs/promises";
 import { win32 } from "node:path";
 import { z } from "zod";
+import { resolveLibraryPath } from "../../core/paths/library-path";
 import { createAtomicJsonStore } from "../../core/state/atomic-json-store";
 import { type CategorySnapshot, CategorySnapshotSchema } from "../../shared/library-dto";
+import { pathKey } from "../../shared/path-key";
 import type { LibraryRoot } from "../app-paths";
 
 const IndexSchema = z.object({
@@ -34,7 +36,7 @@ export type ScanIndex = {
  * 目录树指纹只包含目录 mtime 与目录项名称，不 stat 文件。
  * 新增/删除/改名会改变指纹；文件原地改内容不会（由运行时 watcher 和 5 秒扫描缓存兜底）。
  */
-export async function directoryTreeFingerprint(root: LibraryRoot): Promise<string | null> {
+async function directoryFingerprint(root: string): Promise<string | null> {
   try {
     const collected: {
       readonly relativePath: string;
@@ -70,14 +72,25 @@ export async function directoryTreeFingerprint(root: LibraryRoot): Promise<strin
   }
 }
 
+export async function directoryTreeFingerprint(root: LibraryRoot): Promise<string | null> {
+  return directoryFingerprint(root);
+}
+
 export function createScanIndex(options: {
   readonly file: string;
   readonly libraryRoot: LibraryRoot;
+  readonly relativePath?: string;
 }): ScanIndex {
   const store = createAtomicJsonStore(options.file, IndexSchema);
+  const scopeRelativePath = options.relativePath ?? "";
+  const currentFingerprint = async (): Promise<string | null> => {
+    if (scopeRelativePath === "") return directoryFingerprint(options.libraryRoot);
+    const resolved = resolveLibraryPath(options.libraryRoot, scopeRelativePath);
+    return resolved.ok ? directoryFingerprint(resolved.value) : null;
+  };
 
   return {
-    fingerprint: () => directoryTreeFingerprint(options.libraryRoot),
+    fingerprint: currentFingerprint,
     async load(state) {
       const stored = await store.read();
       if (!stored.ok) return null;
@@ -88,11 +101,11 @@ export function createScanIndex(options: {
       ) {
         return null;
       }
-      const fingerprint = await directoryTreeFingerprint(options.libraryRoot);
+      const fingerprint = await currentFingerprint();
       return fingerprint === stored.value.treeFingerprint ? stored.value.snapshot : null;
     },
     async save(snapshot, state, knownFingerprint) {
-      const fingerprint = knownFingerprint ?? (await directoryTreeFingerprint(options.libraryRoot));
+      const fingerprint = knownFingerprint ?? (await currentFingerprint());
       if (fingerprint === null) return;
       await store.write({
         formatVersion: 1,
@@ -103,5 +116,49 @@ export function createScanIndex(options: {
         treeFingerprint: fingerprint,
       });
     },
+  };
+}
+
+export type ScanIndexOf = (relativePath: string) => {
+  readonly flat: ScanIndex;
+  readonly tree: ScanIndex;
+};
+
+export function createScanIndexProvider(options: {
+  readonly dataRoot: string;
+  readonly libraryRoot: LibraryRoot;
+}): ScanIndexOf {
+  const rootIndexes = {
+    flat: createScanIndex({
+      file: win32.join(options.dataRoot, "scan-index-flat.json"),
+      libraryRoot: options.libraryRoot,
+    }),
+    tree: createScanIndex({
+      file: win32.join(options.dataRoot, "scan-index-tree.json"),
+      libraryRoot: options.libraryRoot,
+    }),
+  };
+  const scoped = new Map<string, { readonly flat: ScanIndex; readonly tree: ScanIndex }>();
+  return (relativePath) => {
+    if (relativePath === "") return rootIndexes;
+    const key = pathKey(relativePath);
+    const existing = scoped.get(key);
+    if (existing !== undefined) return existing;
+    const hash = createHash("sha256").update(key).digest("hex");
+    const directory = win32.join(options.dataRoot, "scan-index");
+    const created = {
+      flat: createScanIndex({
+        file: win32.join(directory, `${hash}-flat.json`),
+        libraryRoot: options.libraryRoot,
+        relativePath,
+      }),
+      tree: createScanIndex({
+        file: win32.join(directory, `${hash}-tree.json`),
+        libraryRoot: options.libraryRoot,
+        relativePath,
+      }),
+    };
+    scoped.set(key, created);
+    return created;
   };
 }
