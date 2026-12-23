@@ -102,6 +102,34 @@ describe("batch recycle", () => {
       code: "ENOENT",
     });
   });
+
+  it("deletes every recycled entry and its media preview in one batch", async () => {
+    const paths = await createFixture();
+    await Promise.all([
+      writeFile(join(paths.libraryRoot, "first.jpg"), "first-preview"),
+      writeFile(join(paths.libraryRoot, "second.jpg"), "second-preview"),
+    ]);
+    const service = createRecycleService({ ...paths, createId: idSequence() });
+    await service.recycleMany(items);
+
+    const result = await service.deleteMany({ ids: [...ids] });
+
+    expect(result).toEqual({ ok: true, value: { deletedIds: [...ids] } });
+    for (const id of ids) {
+      await expect(access(join(paths.dataRoot, "recycle-bin", id))).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+    }
+    for (const preview of ["first.jpg", "second.jpg"]) {
+      await expect(access(join(paths.libraryRoot, preview))).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+    }
+    expect(JSON.parse(await readFile(join(paths.dataRoot, "recycle-bin.json"), "utf8"))).toEqual({
+      formatVersion: 1,
+      items: [],
+    });
+  });
 });
 
 describe("recycle path containment", () => {

@@ -38,7 +38,7 @@ import {
 import { inspectRecoveryState } from "./ipc/recovery-mode";
 import { createLibraryReadModel, type LibraryReadModel } from "./library/library-read-model";
 import { createScanCache, type ScanCache } from "./library/scan-cache";
-import { createScanIndexProvider } from "./library/scan-index";
+import { createScanIndexProvider, pruneStaleScanIndexes } from "./library/scan-index";
 import {
   createVideoPreviewScheduler,
   type VideoPreviewScheduler,
@@ -163,6 +163,14 @@ export async function createDesktopRuntime({
     dataRoot: paths.dataRoot,
     libraryRoot: paths.libraryRoot,
   });
+  if (!recoveryState.readOnly) {
+    void pruneStaleScanIndexes({
+      dataRoot: paths.dataRoot,
+      libraryRoot: paths.libraryRoot,
+    }).catch((error: unknown) => {
+      console.error("Unable to prune stale scan index files", error);
+    });
+  }
   const videoPreviewScheduler = createVideoPreviewScheduler({
     libraryRoot: paths.libraryRoot,
     searchRoots: videoToolRoots,

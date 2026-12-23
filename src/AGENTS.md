@@ -34,7 +34,7 @@ Electron 主进程、预加载桥、渲染进程 React UI 与共享类型。补�
 | `src/core/concurrency/bounded-map.ts` | 有界并发 `mapWithConcurrency`：结果保序，全部任务结束后按输入顺序抛出首个错误 |
 | `src/core/filesystem/hash-file.ts` | 流式 SHA-256：≥32MB 文件进入最多 4 个可复用 worker，失败回退主线程 |
 | `src/main/library/scan-cache.ts` | 扫描结果短时缓存；目录变化按分类路径粒度失效，根/组/未知路径保守清空 |
-| `src/main/library/scan-index.ts` | 根/分类级持久化扫描索引：目录子树指纹校验，`createScanIndexProvider` 按分类懒创建，分类少于 64 项不落盘 |
+| `src/main/library/scan-index.ts` | 根/分类级持久化扫描索引：目录子树指纹校验，`createScanIndexProvider` 按分类懒创建，分类少于 64 项不落盘，启动/切库时 `pruneStaleScanIndexes` 回收已失效分类索引 |
 | `src/core/paths/relative-path.ts` | 主进程侧相对路径工具（父路径、`.npk` 判断、`win32.normalize` 身份） |
 | `src/shared/path-key.ts` | 主/渲染进程共用的纯字符串路径键（`pathKey`、`isPathWithin`） |
 | `src/shared/relative-path-guard.ts` | 拒绝绝对路径与 `..` 穿越的校验器，供各契约 schema 组合 |
@@ -103,7 +103,7 @@ pnpm build
 - 设置/外观对话框由 `WorkspaceApp` 动态导入（`useLoadedComponent`，挂载后立即预热；不要改回 `React.lazy`，首开会多约 300ms Suspense 等待）；对话框测试必须 `await screen.findByRole("dialog", ...)`，不要恢复同步导入。
 - 大列表（>24 行）由 `virtual-window.ts` 只渲染可见窗口；改 `ItemWorkspace` 时保留小列表全量 DOM 与滚动占位。
 - 扫描索引只缓存目录指纹（目录 mtime + 条目名称）匹配的快照，不检测关闭期间的原地内容修改；扫描缓存/索引键必须包含 `savedOrdersKey` 与 `groupsKey`；运行时文件变化由 `scan-cache` 的 watcher 按分类路径失效。
-- 批量安装/导入/重定位校验统一用 `mapWithConcurrency` 做有界并发（预检与复制上限 4），错误按输入顺序返回，部分失败先清理已写目标再抛出，不要改成无界 `Promise.all` 直接写盘。
+- 批量安装/导入/重定位校验/禁用/回收删除统一用 `mapWithConcurrency` 做有界并发（上限 4），错误按输入顺序返回，部分失败先清理已写目标再抛出，不要改成无界 `Promise.all` 直接写盘。
 
 ## 视频补丁（BK2）
 

@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
-import { readdir, stat } from "node:fs/promises";
+import { readdir, rm, stat } from "node:fs/promises";
 import { win32 } from "node:path";
 import { z } from "zod";
+import { mapWithConcurrency } from "../../core/concurrency/bounded-map";
+import { isNotFoundError } from "../../core/filesystem/path-exists";
 import { resolveLibraryPath } from "../../core/paths/library-path";
 import { createAtomicJsonStore } from "../../core/state/atomic-json-store";
 import { type CategorySnapshot, CategorySnapshotSchema } from "../../shared/library-dto";
@@ -76,6 +78,65 @@ export async function directoryTreeFingerprint(root: LibraryRoot): Promise<strin
   return directoryFingerprint(root);
 }
 
+const SCOPED_INDEX_FILE = /^([0-9a-f]{64})-(?:flat|tree)\.json$/u;
+
+function scopedIndexHash(relativePath: string): string {
+  return createHash("sha256").update(pathKey(relativePath)).digest("hex");
+}
+
+async function collectCategoryRelativePaths(root: string): Promise<readonly string[]> {
+  const collected: string[] = [];
+  const visit = async (directory: string, relativePath: string): Promise<void> => {
+    const entries = await readdir(directory, { withFileTypes: true });
+    await Promise.all(
+      entries
+        .filter((entry) => entry.isDirectory())
+        .map(async (entry) => {
+          const childRelativePath = win32.join(relativePath, entry.name);
+          collected.push(childRelativePath);
+          await visit(win32.join(directory, entry.name), childRelativePath);
+        }),
+    );
+  };
+  await visit(root, "");
+  return collected;
+}
+
+/**
+ * 删除 data/scan-index 下不属于当前分类集合的 scoped 索引文件。
+ * 索引是纯缓存：判断或删除失败时跳过，不影响补丁库正确性。
+ */
+export async function pruneStaleScanIndexes(options: {
+  readonly dataRoot: string;
+  readonly libraryRoot: LibraryRoot;
+}): Promise<void> {
+  const indexDirectory = win32.join(options.dataRoot, "scan-index");
+  let names: string[];
+  try {
+    names = await readdir(indexDirectory);
+  } catch (error) {
+    if (isNotFoundError(error)) return;
+    throw error;
+  }
+  if (names.length === 0) return;
+
+  let categoryPaths: readonly string[];
+  try {
+    categoryPaths = await collectCategoryRelativePaths(options.libraryRoot);
+  } catch {
+    return;
+  }
+  const activeHashes = new Set(categoryPaths.map((relativePath) => scopedIndexHash(relativePath)));
+  const staleNames = names.filter((name) => {
+    const match = SCOPED_INDEX_FILE.exec(name);
+    const hash = match?.[1];
+    return hash !== undefined && !activeHashes.has(hash);
+  });
+  await mapWithConcurrency(staleNames, 4, (name) =>
+    rm(win32.join(indexDirectory, name), { force: true }),
+  );
+}
+
 export function createScanIndex(options: {
   readonly file: string;
   readonly libraryRoot: LibraryRoot;
@@ -144,7 +205,7 @@ export function createScanIndexProvider(options: {
     const key = pathKey(relativePath);
     const existing = scoped.get(key);
     if (existing !== undefined) return existing;
-    const hash = createHash("sha256").update(key).digest("hex");
+    const hash = scopedIndexHash(relativePath);
     const directory = win32.join(options.dataRoot, "scan-index");
     const created = {
       flat: createScanIndex({

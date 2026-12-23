@@ -2,6 +2,7 @@ import { COPYFILE_EXCL } from "node:constants";
 import { copyFile, link, mkdir, rm } from "node:fs/promises";
 import { win32 } from "node:path";
 import { err, ok, type Result } from "../../shared/result";
+import { mapWithConcurrency } from "../concurrency/bounded-map";
 import type { FileTransactionStep } from "../filesystem/file-transaction";
 import { hashFile } from "../filesystem/hash-file";
 import { pathExists } from "../filesystem/path-exists";
@@ -15,6 +16,9 @@ import {
   restoreInstallationState,
   writeInstallationState,
 } from "./installation-state";
+
+const BACKUP_CONCURRENCY = 4;
+const DELETE_CONCURRENCY = 4;
 
 export type DisableInstallItemsPlan = {
   readonly cleanup: () => Promise<void>;
@@ -77,11 +81,14 @@ export async function prepareDisableInstallItems(
         (record) => !removedPaths.has(record.sourceRelativePath),
       ),
     };
+    const deletedRecords: InstallationRecord[] = [];
+    let deleteFailure: unknown = null;
     const steps: FileTransactionStep[] = [
       ...(liveRecords.length === 0
         ? []
         : [
             {
+              label: "disable-batch-backup-root",
               apply: async () => {
                 await mkdir(backupRoot, { recursive: true });
               },
@@ -89,33 +96,73 @@ export async function prepareDisableInstallItems(
                 await rm(backupRoot, { force: true, recursive: true });
               },
             },
-            ...liveRecords.map(
-              (record): FileTransactionStep => ({
-                apply: async () => {
+            {
+              label: "disable-batch-backup",
+              paths: liveRecords.map((record) => backupPath(record)),
+              apply: async () => {
+                await mapWithConcurrency(liveRecords, BACKUP_CONCURRENCY, async (record) => {
                   try {
                     // 同卷硬链接瞬时备份，跨卷或不支持链接的文件系统回落到整文件复制。
                     await link(record.targetPath, backupPath(record));
                   } catch {
                     await copyFile(record.targetPath, backupPath(record), COPYFILE_EXCL);
                   }
-                },
-                compensate: () => rm(backupPath(record), { force: true }),
-              }),
-            ),
-            ...liveRecords.map(
-              (record): FileTransactionStep => ({
-                apply: async () => {
-                  await assertInstallTargetBoundary(context.gameRoot, record.targetPath);
-                  await rm(record.targetPath);
-                },
-                compensate: async () => {
+                });
+              },
+              compensate: async () => {
+                await mapWithConcurrency(liveRecords, BACKUP_CONCURRENCY, (record) =>
+                  rm(backupPath(record), { force: true }),
+                );
+              },
+            },
+            {
+              label: "disable-batch-delete",
+              paths: liveRecords.map((record) => record.targetPath),
+              apply: async () => {
+                deletedRecords.length = 0;
+                deleteFailure = null;
+                const outcomes = await mapWithConcurrency(
+                  liveRecords,
+                  DELETE_CONCURRENCY,
+                  async (record) => {
+                    try {
+                      await assertInstallTargetBoundary(context.gameRoot, record.targetPath);
+                      await rm(record.targetPath);
+                      return { ok: true as const, record };
+                    } catch (error) {
+                      return { ok: false as const, error };
+                    }
+                  },
+                );
+                for (const outcome of outcomes) {
+                  if (outcome.ok) {
+                    deletedRecords.push(outcome.record);
+                  } else if (deleteFailure === null) {
+                    deleteFailure = outcome.error;
+                  }
+                }
+              },
+              compensate: async () => {
+                await mapWithConcurrency(deletedRecords, DELETE_CONCURRENCY, async (record) => {
                   await assertInstallTargetBoundary(context.gameRoot, record.targetPath);
                   await copyFile(backupPath(record), record.targetPath, COPYFILE_EXCL);
-                },
-              }),
-            ),
+                });
+              },
+            },
+            {
+              label: "disable-batch-verify",
+              apply: async () => {
+                if (deleteFailure !== null) {
+                  throw deleteFailure instanceof Error
+                    ? deleteFailure
+                    : new Error("Disable delete failed");
+                }
+              },
+              compensate: async () => {},
+            },
           ]),
       {
+        label: "disable-write-state",
         apply: () => writeInstallationState(context.store, nextState),
         compensate: () =>
           restoreInstallationState(context.store, context.stateFile, snapshot.value),

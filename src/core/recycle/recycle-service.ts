@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readdir, rename, rm, stat } from "node:fs/promises";
 import { win32 } from "node:path";
 import type { DataRoot, LibraryRoot } from "../../main/app-paths";
+import { pathKey } from "../../shared/path-key";
 import { err, ok, type Result } from "../../shared/result";
+import { mapWithConcurrency } from "../concurrency/bounded-map";
 import {
   executeFileTransaction,
   type FileTransactionError,
@@ -22,6 +24,8 @@ import {
   restoreRecycleManifest,
   writeRecycleManifest,
 } from "./recycle-manifest";
+
+const DELETE_CONCURRENCY = 4;
 
 export type RecycleBatchContext = {
   readonly createId: () => string;
@@ -226,14 +230,14 @@ export function createRecycleService(options: RecycleServiceOptions): RecycleSer
       }
 
       try {
-        for (const entry of entries) {
+        await mapWithConcurrency(entries, DELETE_CONCURRENCY, async (entry) => {
           const recycledPath = resolveRecyclePath(recycleRoot, entry.recycledRelativePath);
           // 文件已被手动清理或上次删除只完成了一半：按已删除处理并移出清单，
           // 否则条目会永远卡在回收站里。
           if (recycledPath !== null && (await pathExists(recycledPath))) {
             await rm(win32.dirname(recycledPath), { force: true, recursive: true });
           }
-        }
+        });
         const deletedIds = entries.map((entry) => entry.id);
         const nextManifest: RecycleManifest = {
           ...snapshot.value.manifest,
@@ -255,10 +259,24 @@ export function createRecycleService(options: RecycleServiceOptions): RecycleSer
           return transaction;
         }
         await previewPlan.value.cleanup();
+        const previewRemovals = new Map<string, string>();
         for (const entry of entries) {
           if (entry.kind !== "patch") continue;
-          await removeMatchingLibraryPreview(options.libraryRoot, entry.originalRelativePath);
+          const directory = win32.dirname(entry.originalRelativePath);
+          const baseName = win32.basename(
+            entry.originalRelativePath,
+            win32.extname(entry.originalRelativePath),
+          );
+          const key = `${pathKey(directory)}\u0000${baseName.toLocaleLowerCase()}`;
+          if (!previewRemovals.has(key)) {
+            previewRemovals.set(key, entry.originalRelativePath);
+          }
         }
+        await mapWithConcurrency(
+          [...previewRemovals.values()],
+          DELETE_CONCURRENCY,
+          (relativePath) => removeMatchingLibraryPreview(options.libraryRoot, relativePath),
+        );
         return ok({ deletedIds });
       } catch (error) {
         if (error instanceof Error) {
