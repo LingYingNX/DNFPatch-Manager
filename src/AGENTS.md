@@ -37,7 +37,7 @@ Electron 主进程、预加载桥、渲染进程 React UI 与共享类型。补�
 | `src/core/concurrency/bounded-map.ts` | 有界并发 `mapWithConcurrency`：结果保序，全部任务结束后按输入顺序抛出首个错误 |
 | `src/core/filesystem/hash-file.ts` | 流式 SHA-256：≥32MB 文件进入最多 4 个可复用 worker，失败回退主线程 |
 | `src/main/library/scan-cache.ts` | 扫描结果短时缓存；目录变化按分类路径粒度失效，根/组/未知路径保守清空 |
-| `src/main/library/scan-index.ts` | 根/分类级持久化扫描索引：目录子树指纹校验，`createScanIndexProvider` 按分类懒创建，分类少于 64 项不落盘，启动/切库时 `pruneStaleScanIndexes` 回收已失效分类索引 |
+| `src/main/library/scan-index.ts` | 根/分类级持久化扫描索引：目录子树指纹校验（目录 mtime、条目名、普通文件 mtime 与大小），`createScanIndexProvider` 按分类懒创建，分类少于 64 项不落盘，启动/切库时 `pruneStaleScanIndexes` 回收已失效分类索引 |
 | `src/core/paths/relative-path.ts` | 主进程侧相对路径工具（父路径、`.npk` 判断、`win32.normalize` 身份） |
 | `src/shared/path-key.ts` | 主/渲染进程共用的纯字符串路径键（`pathKey`、`isPathWithin`） |
 | `src/shared/relative-path-guard.ts` | 拒绝绝对路径与 `..` 穿越的校验器，供各契约 schema 组合 |
@@ -105,7 +105,7 @@ pnpm build
 - 启动状态读取：渲染层首屏目录/工具/外观/分类样式/预设/回收站/恢复/窗口状态走 `app:get-bootstrap` 一次批量 IPC；preload 只在字段首次调用时消费批量结果，后续刷新必须回落原通道。新增只读通道必须同时加入 `src/main/ipc/recovery-mode.ts` 的 `READ_CHANNELS`，否则只读恢复模式会把它当写操作屏蔽。
 - 低频块（设置/外观/分类/操作/预设对话框、回收站与预设工作区、右键菜单）由 `useLoadedComponent` 在挂载后预热动态导入（`src/renderer/workspace/useLoadedComponent.ts`）；不要改回同步导入或 `React.lazy`（首开会多约 300ms Suspense 等待）；相关测试必须 `await screen.findByRole(...)`，加载占位的 aria-label 不得复用最终视图的 aria-label。
 - 大列表（>24 行）由 `virtual-window.ts` 只渲染可见窗口；改 `ItemWorkspace` 时保留小列表全量 DOM 与滚动占位。
-- 扫描索引只缓存目录指纹（目录 mtime + 条目名称）匹配的快照，不检测关闭期间的原地内容修改；扫描缓存/索引键必须包含 `savedOrdersKey` 与 `groupsKey`；运行时文件变化由 `scan-cache` 的 watcher 按分类路径失效。
+- 扫描索引只缓存目录树指纹（目录 mtime + 条目名称 + 普通文件 mtime 与大小）匹配的快照，关闭期间的原地内容修改也会失效；代价是每次校验需 stat 子树内每个文件（有界并发 16）。扫描缓存/索引键必须包含 `savedOrdersKey` 与 `groupsKey`；运行时文件变化由 `scan-cache` 的 watcher 按分类路径失效。
 - 批量安装/导入/重定位校验/禁用/回收删除统一用 `mapWithConcurrency` 做有界并发（上限 4），错误按输入顺序返回，部分失败先清理已写目标再抛出，不要改成无界 `Promise.all` 直接写盘。
 - 主窗口仍等 `ready-to-show` 显示；`index.html` 用内联 `#151d2b` 画布背景配合入口脚本 `async` 让深色首帧先绘制，避免窗口出现时闪白并提前感知启动；内联背景必须与 `tokens.css` 默认 `--color-canvas` 一致，入口挂载必须兼容 DOM 未就绪（`src/renderer/main.tsx` 等 `DOMContentLoaded` 兜底）；改动显示时机或首帧背景必须做真实截图验收。
 - 缩略图解码/缩放/PNG 编码不得在主进程同步调用 `nativeImage.createFromPath`/`resize`/`toPNG`；`utilityProcess` 在 Electron 43 只有 `net`/`systemPreferences` 没有 `nativeImage`，`nativeImage.createThumbnailFromPath` 实测仍阻塞主线程（冷 8.7MB 约 354ms），统一走 `thumbnail-renderer.ts` 的隐藏渲染窗口 Canvas 生成并提供异步生成器注入。

@@ -35,8 +35,8 @@ export type ScanIndex = {
 };
 
 /**
- * 目录树指纹只包含目录 mtime 与目录项名称，不 stat 文件。
- * 新增/删除/改名会改变指纹；文件原地改内容不会（由运行时 watcher 和 5 秒扫描缓存兜底）。
+ * 目录树指纹包含目录 mtime、目录项名称以及普通文件的 mtime 与大小：
+ * 新增/删除/改名和关闭期间的原地内容修改都会改变指纹；代价是必须 stat 子树内每个文件。
  */
 async function directoryFingerprint(root: string): Promise<string | null> {
   try {
@@ -44,12 +44,23 @@ async function directoryFingerprint(root: string): Promise<string | null> {
       readonly relativePath: string;
       readonly mtimeMs: number;
       readonly names: string[];
+      readonly files: string[];
     }[] = [];
     const visit = async (directory: string, relativePath: string): Promise<void> => {
       const directoryEntries = await readdir(directory, { withFileTypes: true });
       const names = directoryEntries.map((entry) => entry.name).sort();
+      const files = (
+        await mapWithConcurrency(
+          directoryEntries.filter((entry) => entry.isFile()),
+          FINGERPRINT_STAT_CONCURRENCY,
+          async (entry) => {
+            const fileMetadata = await stat(win32.join(directory, entry.name));
+            return `${entry.name}\u0000${fileMetadata.mtimeMs}\u0000${fileMetadata.size}`;
+          },
+        )
+      ).sort();
       const metadata = await stat(directory);
-      collected.push({ mtimeMs: metadata.mtimeMs, names, relativePath });
+      collected.push({ files, mtimeMs: metadata.mtimeMs, names, relativePath });
       await Promise.all(
         directoryEntries
           .filter((candidate) => candidate.isDirectory())
@@ -65,7 +76,7 @@ async function directoryFingerprint(root: string): Promise<string | null> {
     const hash = createHash("sha256");
     for (const entry of collected) {
       hash.update(
-        `${entry.relativePath}\u0000${entry.mtimeMs}\u0000${entry.names.join("\u0000")}\n`,
+        `${entry.relativePath}\u0000${entry.mtimeMs}\u0000${entry.names.join("\u0000")}\u0000${entry.files.join("\u0001")}\n`,
       );
     }
     return hash.digest("hex");
@@ -73,6 +84,8 @@ async function directoryFingerprint(root: string): Promise<string | null> {
     return null;
   }
 }
+
+const FINGERPRINT_STAT_CONCURRENCY = 16;
 
 export async function directoryTreeFingerprint(root: LibraryRoot): Promise<string | null> {
   return directoryFingerprint(root);

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -63,6 +63,21 @@ describe("persistent scan index", () => {
 
     await mkdir(join(paths.libraryRoot, "分类B"));
     expect(await directoryTreeFingerprint(paths.libraryRoot)).not.toBe(before);
+  });
+
+  it("invalidates the index when a file is modified in place while the directory is unchanged", async () => {
+    const { file, paths } = await createFixture();
+    const index = createScanIndex({ file, libraryRoot: paths.libraryRoot });
+    await index.save(snapshot, state);
+    expect(await index.load(state)).toEqual(snapshot);
+    const before = await directoryTreeFingerprint(paths.libraryRoot);
+    const target = join(paths.libraryRoot, "分类A", "a.npk");
+    await writeFile(target, "changed-content");
+    const bumped = new Date(Date.now() + 5_000);
+    await utimes(target, bumped, bumped);
+
+    expect(await directoryTreeFingerprint(paths.libraryRoot)).not.toBe(before);
+    expect(await index.load(state)).toBeNull();
   });
 
   it("persists a category-scoped index without invalidating it on sibling changes", async () => {
