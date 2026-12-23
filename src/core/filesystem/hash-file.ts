@@ -6,18 +6,22 @@ import { Worker } from "node:worker_threads";
 const DEFAULT_WORKER_THRESHOLD_BYTES = 32 * 1024 * 1024;
 const MAX_HASH_WORKERS = 4;
 const HASH_WORKER_CODE = `
-const { parentPort, workerData } = require("node:worker_threads");
+const { parentPort } = require("node:worker_threads");
 const { createHash } = require("node:crypto");
 const { createReadStream } = require("node:fs");
-const hash = createHash("sha256");
-const stream = createReadStream(workerData.path, { highWaterMark: 1024 * 1024 });
-stream.on("data", (chunk) => hash.update(chunk));
-stream.on("error", (error) => parentPort.postMessage({ ok: false, error: error.message }));
-stream.on("end", () => parentPort.postMessage({ ok: true, digest: hash.digest("hex") }));
+parentPort.on("message", ({ id, path }) => {
+  const hash = createHash("sha256");
+  const stream = createReadStream(path, { highWaterMark: 1024 * 1024 });
+  stream.on("data", (chunk) => hash.update(chunk));
+  stream.on("error", (error) => parentPort.postMessage({ id, ok: false, error: error.message }));
+  stream.on("end", () => parentPort.postMessage({ id, ok: true, digest: hash.digest("hex") }));
+});
 `;
 
 let activeWorkers = 0;
+let nextJobId = 0;
 const workerWaiters: (() => void)[] = [];
+const idleWorkers: Worker[] = [];
 
 async function withWorkerSlot<T>(work: () => Promise<T>): Promise<T> {
   if (activeWorkers >= MAX_HASH_WORKERS) {
@@ -32,29 +36,71 @@ async function withWorkerSlot<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
+function takeWorker(): Worker {
+  while (idleWorkers.length > 0) {
+    const worker = idleWorkers.pop();
+    if (worker !== undefined && worker.threadId !== -1) {
+      worker.ref();
+      return worker;
+    }
+  }
+  return new Worker(HASH_WORKER_CODE, { eval: true });
+}
+
+function releaseWorker(worker: Worker): void {
+  if (worker.threadId === -1) return;
+  worker.unref();
+  idleWorkers.push(worker);
+}
+
 function hashInWorker(path: string): Promise<string> {
   return withWorkerSlot(
     () =>
       new Promise<string>((resolve, reject) => {
-        const worker = new Worker(HASH_WORKER_CODE, { eval: true, workerData: { path } });
+        const worker = takeWorker();
+        nextJobId += 1;
+        const id = nextJobId;
         let settled = false;
+        const cleanup = (): void => {
+          worker.off("message", onMessage);
+          worker.off("error", onError);
+          worker.off("exit", onExit);
+        };
         const finish = (error: Error | null, digest?: string): void => {
           if (settled) return;
           settled = true;
+          cleanup();
+          if (error === null) {
+            releaseWorker(worker);
+            resolve(digest ?? "");
+            return;
+          }
           void worker.terminate();
-          if (error === null) resolve(digest ?? "");
-          else reject(error);
+          reject(error);
         };
-        worker.once("message", (message: { ok: boolean; digest?: string; error?: string }) => {
+        const onMessage = (message: {
+          id: number;
+          ok: boolean;
+          digest?: string;
+          error?: string;
+        }): void => {
+          if (message.id !== id) return;
           finish(
             message.ok ? null : new Error(message.error ?? "hash worker failed"),
             message.digest,
           );
-        });
-        worker.once("error", (error) => finish(error));
-        worker.once("exit", (code) => {
-          if (code !== 0) finish(new Error(`hash worker exited with ${String(code)}`));
-        });
+        };
+        const onError = (error: Error): void => finish(error);
+        const onExit = (code: number): void =>
+          finish(new Error(`hash worker exited with ${String(code)}`));
+        worker.on("message", onMessage);
+        worker.once("error", onError);
+        worker.once("exit", onExit);
+        try {
+          worker.postMessage({ id, path });
+        } catch (error) {
+          finish(error instanceof Error ? error : new Error("Unable to send hash job"));
+        }
       }),
   );
 }

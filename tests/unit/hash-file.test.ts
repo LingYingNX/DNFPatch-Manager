@@ -38,5 +38,11 @@ describe("hashFile", () => {
     await expect(hashFile(file, { workerThresholdBytes: 1 })).resolves.toBe(
       createHash("sha256").update(content).digest("hex"),
     );
+    const second = join(directory, "worker-second.bin");
+    const secondContent = Buffer.alloc(1024 * 1024, 3);
+    await writeFile(second, secondContent);
+    await expect(hashFile(second, { workerThresholdBytes: 1 })).resolves.toBe(
+      createHash("sha256").update(secondContent).digest("hex"),
+    );
   });
 });
