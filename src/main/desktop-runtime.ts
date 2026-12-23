@@ -1,6 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { win32 } from "node:path";
-import type { BrowserWindow } from "electron";
+import { type BrowserWindow, nativeImage } from "electron";
 import { createCategoryDeleteService } from "../core/application/category-delete-service";
 import { createCategoryRelocationService } from "../core/application/category-relocation-service";
 import { createLibraryLifecycleService } from "../core/application/library-lifecycle-service";
@@ -43,6 +43,7 @@ import {
   createVideoPreviewScheduler,
   type VideoPreviewScheduler,
 } from "./library/video-preview-scheduler";
+import { readOrCreateThumbnail } from "./preview-thumbnails";
 
 export type DesktopRuntime = {
   readonly paths: AppPaths;
@@ -98,9 +99,17 @@ export async function createDesktopRuntime({
     libraryRoot: paths.libraryRoot,
   });
   const commands = createLibraryCommands({ dataRoot: paths.dataRoot, groups });
+  const previewThumbnailRoot = win32.join(paths.dataRoot, "previews", "thumbs");
   const previewAssets = createManagedImageAssets({
     assetsRoot: win32.join(paths.dataRoot, "previews"),
     kind: "preview",
+    onAssetCopied: async (assetPath) => {
+      await readOrCreateThumbnail({
+        cacheRoot: previewThumbnailRoot,
+        createImage: (sourcePath) => nativeImage.createFromPath(sourcePath),
+        sourcePath: assetPath,
+      });
+    },
   });
   const previewStore = createPreviewStateStore(win32.join(paths.dataRoot, "previews.json"));
   const previews = createPreviewService({

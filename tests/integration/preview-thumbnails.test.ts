@@ -6,6 +6,7 @@ import {
   readOrCreateThumbnail,
   type ThumbnailImage,
   type ThumbnailImageFactory,
+  warmPreviewThumbnails,
 } from "../../src/main/preview-thumbnails";
 
 const temporaryDirectories: string[] = [];
@@ -96,5 +97,24 @@ describe("preview thumbnails", () => {
     await writeFile(gif, Buffer.alloc(600 * 1024, 8));
     expect(await readOrCreateThumbnail({ cacheRoot, createImage, sourcePath: gif })).toBeNull();
     expect(created).toBe(1);
+  });
+
+  it("warms existing large preview assets", async () => {
+    const { cacheRoot, source } = await createFixture();
+    let created = 0;
+    const createImage: ThumbnailImageFactory = () => {
+      created += 1;
+      return image(2000, 1000);
+    };
+
+    await expect(
+      warmPreviewThumbnails({
+        assetsRoot: dirname(source),
+        cacheRoot,
+        createImage,
+      }),
+    ).resolves.toBe(1);
+    expect(created).toBe(1);
+    expect(await readdir(cacheRoot)).toHaveLength(1);
   });
 });

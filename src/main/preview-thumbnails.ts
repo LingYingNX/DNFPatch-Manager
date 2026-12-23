@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import type { Dirent } from "node:fs";
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { win32 } from "node:path";
 
 export type ThumbnailImage = {
@@ -26,6 +27,7 @@ type ThumbnailOptions = {
 const DEFAULT_MAX_SIZE = 512;
 const DEFAULT_MIN_SOURCE_BYTES = 512 * 1024;
 const inFlight = new Map<string, Promise<Buffer | null>>();
+const THUMBNAIL_SOURCE_EXTENSIONS = new Set([".bmp", ".gif", ".jpeg", ".jpg", ".png", ".webp"]);
 
 /**
  * 大图卡片缩略图：命中磁盘缓存直接返回；否则用 Electron nativeImage
@@ -89,4 +91,31 @@ export async function readOrCreateThumbnail(options: ThumbnailOptions): Promise<
   })();
   inFlight.set(file, work);
   return work;
+}
+
+/** 启动后空闲预热已有预览，避免首次展示大图时在主线程同步生成缩略图。 */
+export async function warmPreviewThumbnails(options: {
+  readonly assetsRoot: string;
+  readonly cacheRoot: string;
+  readonly createImage: ThumbnailImageFactory;
+}): Promise<number> {
+  let entries: Dirent[];
+  try {
+    entries = await readdir(options.assetsRoot, { withFileTypes: true });
+  } catch {
+    return 0;
+  }
+  let warmed = 0;
+  for (const entry of entries) {
+    if (!entry.isFile()) continue;
+    if (!THUMBNAIL_SOURCE_EXTENSIONS.has(win32.extname(entry.name).toLocaleLowerCase())) continue;
+    const thumbnail = await readOrCreateThumbnail({
+      cacheRoot: options.cacheRoot,
+      createImage: options.createImage,
+      sourcePath: win32.join(options.assetsRoot, entry.name),
+    });
+    if (thumbnail !== null) warmed += 1;
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+  return warmed;
 }

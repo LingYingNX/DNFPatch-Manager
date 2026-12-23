@@ -40,6 +40,7 @@ type ManagedImageAssetsOptions = {
   readonly assetsRoot: string;
   readonly createId?: () => string;
   readonly kind: ManagedAssetKind;
+  readonly onAssetCopied?: (targetPath: string) => void | Promise<void>;
 };
 
 export function resolveManagedAssetPath(
@@ -105,6 +106,11 @@ export function createManagedImageAssets(options: ManagedImageAssetsOptions): Ma
       try {
         await mkdir(options.assetsRoot, { recursive: true });
         await copyFile(sourcePath, target.value, COPYFILE_EXCL);
+        try {
+          await options.onAssetCopied?.(target.value);
+        } catch {
+          // 派生缩略图失败不应让已完成的预览导入回滚。
+        }
         return ok({ assetName, url: `dnf-asset://${options.kind}/${assetName}` });
       } catch (error) {
         if (error instanceof Error) return err({ code: "ASSET_IO" });

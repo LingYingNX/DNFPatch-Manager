@@ -1,11 +1,12 @@
 import { dirname, join } from "node:path";
-import { app, BrowserWindow, Menu, screen } from "electron";
+import { app, BrowserWindow, Menu, nativeImage, screen } from "electron";
 import { createAppSettingsStore, readAppSettings } from "../core/appearance/appearance-settings";
 import { createWallpaperEngineCatalog } from "../core/wallpapers/wallpaper-engine-catalog";
 import { IPC_CHANNELS } from "../shared/ipc-contracts";
 import { applyLibraryDirectory, resolveRuntimeAppPaths } from "./app-paths";
 import { createDesktopSession } from "./desktop-session";
 import { registerManagedAssetProtocol } from "./managed-asset-protocol";
+import { warmPreviewThumbnails } from "./preview-thumbnails";
 import { registerWallpaperEngineProtocol } from "./wallpaper-engine-protocol";
 import { recoverWindowPosition } from "./window-placement";
 
@@ -119,6 +120,14 @@ if (!hasSingleInstanceLock) {
     };
 
     await openWindow();
+
+    setTimeout(() => {
+      void warmPreviewThumbnails({
+        assetsRoot: join(paths.dataRoot, "previews"),
+        cacheRoot: join(paths.dataRoot, "previews", "thumbs"),
+        createImage: (path) => nativeImage.createFromPath(path),
+      });
+    }, 1_200).unref();
 
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) {

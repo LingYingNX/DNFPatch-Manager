@@ -6,7 +6,7 @@ import {
   type EnabledCounts,
   type EnabledFilter,
   isRootPatch,
-  itemMatches,
+  itemMatchesNormalized,
   type Notice,
   type WorkspaceItem,
 } from "./model";
@@ -196,10 +196,14 @@ export function useWorkspace(
     }),
     [items],
   );
-  const visibleItems = useMemo(
-    () => items.filter((item) => itemMatches(item, query.trim(), enabledFilter)),
-    [enabledFilter, items, query],
-  );
+  const visibleItems = useMemo(() => {
+    const trimmedQuery = query.trim();
+    if (trimmedQuery === "") {
+      return items.filter((item) => itemMatchesNormalized(item, "", enabledFilter));
+    }
+    const normalizedQuery = trimmedQuery.toLocaleLowerCase();
+    return items.filter((item) => itemMatchesNormalized(item, normalizedQuery, enabledFilter));
+  }, [enabledFilter, items, query]);
 
   const importDroppedPatches = async (files: readonly File[]): Promise<void> => {
     if (client === undefined) {

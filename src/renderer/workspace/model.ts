@@ -38,6 +38,7 @@ export type Notice = {
 const ITEM_DATE_FORMATTER = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium" });
 const ITEM_DATE_CACHE_LIMIT = 2000;
 const itemDateCache = new Map<number, string>();
+const itemNameLowerCache = new WeakMap<WorkspaceItem, string>();
 
 export function isRootPatch(item: WorkspaceItem): item is PatchItem {
   return item.kind === "patch" && item.relativePath.split(/[\\/]/u).length === 1;
@@ -59,10 +60,23 @@ export function itemCategoryPath(item: WorkspaceItem): string {
     : item.relativePath;
 }
 
-export function itemMatches(item: WorkspaceItem, query: string, filter: EnabledFilter): boolean {
-  const matchesQuery = item.name.toLocaleLowerCase().includes(query.toLocaleLowerCase());
+export function itemMatchesNormalized(
+  item: WorkspaceItem,
+  normalizedQuery: string,
+  filter: EnabledFilter,
+): boolean {
+  let name = itemNameLowerCache.get(item);
+  if (name === undefined) {
+    name = item.name.toLocaleLowerCase();
+    itemNameLowerCache.set(item, name);
+  }
+  const matchesQuery = name.includes(normalizedQuery);
   const matchesEnabled = filter === "all" || (filter === "enabled" ? item.enabled : !item.enabled);
   return matchesQuery && matchesEnabled;
+}
+
+export function itemMatches(item: WorkspaceItem, query: string, filter: EnabledFilter): boolean {
+  return itemMatchesNormalized(item, query.toLocaleLowerCase(), filter);
 }
 
 export function itemDescription(item: WorkspaceItem): string {

@@ -76,6 +76,25 @@ describe("managed image assets", () => {
     });
   });
 
+  it("notifies after copying a managed asset", async () => {
+    const { assetsRoot, sourceRoot } = await createFixture();
+    const source = join(sourceRoot, "source.png");
+    await writeFile(source, "image");
+    const copied: string[] = [];
+    const assets = createManagedImageAssets({
+      assetsRoot,
+      createId: () => assetId,
+      kind: "preview",
+      onAssetCopied: async (targetPath) => {
+        copied.push(targetPath);
+      },
+    });
+
+    await assets.copyFrom(source);
+
+    expect(copied).toEqual([join(assetsRoot, `${assetId}.png`)]);
+  });
+
   it("does not overwrite a managed file when a generated name already exists", async () => {
     const { assetsRoot, sourceRoot } = await createFixture();
     const source = join(sourceRoot, "source.png");
