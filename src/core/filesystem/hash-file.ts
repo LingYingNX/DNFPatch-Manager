@@ -4,7 +4,7 @@ import { stat } from "node:fs/promises";
 import { Worker } from "node:worker_threads";
 
 const DEFAULT_WORKER_THRESHOLD_BYTES = 32 * 1024 * 1024;
-const MAX_HASH_WORKERS = 2;
+const MAX_HASH_WORKERS = 4;
 const HASH_WORKER_CODE = `
 const { parentPort, workerData } = require("node:worker_threads");
 const { createHash } = require("node:crypto");

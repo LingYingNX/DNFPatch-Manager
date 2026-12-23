@@ -261,8 +261,13 @@ async function scanCategoryNode(
     );
     const ownGroups: GroupItem[] = [];
     let virtualMemberCount = 0;
-    for (const group of virtualGroups) {
-      const liveMembers = await listLiveGroupMembers(libraryRoot, group);
+    const groupMembers = await Promise.all(
+      virtualGroups.map(async (group) => ({
+        group,
+        liveMembers: await listLiveGroupMembers(libraryRoot, group),
+      })),
+    );
+    for (const { group, liveMembers } of groupMembers) {
       if (!liveMembers.ok) {
         return err({ code: "SCAN_IO", relativePath: liveMembers.error.relativePath });
       }

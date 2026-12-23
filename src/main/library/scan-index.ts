@@ -35,18 +35,35 @@ export type ScanIndex = {
  * 新增/删除/改名会改变指纹；文件原地改内容不会（由运行时 watcher 和 5 秒扫描缓存兜底）。
  */
 export async function directoryTreeFingerprint(root: LibraryRoot): Promise<string | null> {
-  const hash = createHash("sha256");
   try {
+    const collected: {
+      readonly relativePath: string;
+      readonly mtimeMs: number;
+      readonly names: string[];
+    }[] = [];
     const visit = async (directory: string, relativePath: string): Promise<void> => {
-      const entries = await readdir(directory, { withFileTypes: true });
-      const names = entries.map((entry) => entry.name).sort();
+      const directoryEntries = await readdir(directory, { withFileTypes: true });
+      const names = directoryEntries.map((entry) => entry.name).sort();
       const metadata = await stat(directory);
-      hash.update(`${relativePath}\u0000${metadata.mtimeMs}\u0000${names.join("\u0000")}\n`);
-      for (const entry of entries.filter((candidate) => candidate.isDirectory())) {
-        await visit(win32.join(directory, entry.name), win32.join(relativePath, entry.name));
-      }
+      collected.push({ mtimeMs: metadata.mtimeMs, names, relativePath });
+      await Promise.all(
+        directoryEntries
+          .filter((candidate) => candidate.isDirectory())
+          .map((entry) =>
+            visit(win32.join(directory, entry.name), win32.join(relativePath, entry.name)),
+          ),
+      );
     };
     await visit(root, "");
+    collected.sort((left, right) =>
+      left.relativePath < right.relativePath ? -1 : left.relativePath > right.relativePath ? 1 : 0,
+    );
+    const hash = createHash("sha256");
+    for (const entry of collected) {
+      hash.update(
+        `${entry.relativePath}\u0000${entry.mtimeMs}\u0000${entry.names.join("\u0000")}\n`,
+      );
+    }
     return hash.digest("hex");
   } catch {
     return null;

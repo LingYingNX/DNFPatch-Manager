@@ -9,7 +9,7 @@ import { registerManagedAssetProtocol } from "./managed-asset-protocol";
 import { registerWallpaperEngineProtocol } from "./wallpaper-engine-protocol";
 import { recoverWindowPosition } from "./window-placement";
 
-process.env["UV_THREADPOOL_SIZE"] ??= "8";
+process.env["UV_THREADPOOL_SIZE"] ??= "16";
 
 function createWindow(): BrowserWindow {
   const window = new BrowserWindow({

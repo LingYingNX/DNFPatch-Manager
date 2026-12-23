@@ -124,18 +124,25 @@ export function createLibraryReadModel({
 
       const groupMemberPaths = new Map<string, readonly string[]>();
       if (groupState.ok) {
-        for (const group of groupState.value.groups) {
-          const scannedMembers = liveMemberPaths.get(group.id);
-          if (scannedMembers !== undefined) {
-            groupMemberPaths.set(group.id, scannedMembers);
-            continue;
-          }
-          const liveMembers = await listLiveGroupMembers(libraryRoot, group);
-          if (!liveMembers.ok) return err({ code: "LIBRARY_IO" });
-          groupMemberPaths.set(
-            group.id,
-            liveMembers.value.map((member) => member.relativePath),
-          );
+        const resolvedMembers = await Promise.all(
+          groupState.value.groups.map(async (group) => {
+            const scannedMembers = liveMemberPaths.get(group.id);
+            if (scannedMembers !== undefined) {
+              return { groupId: group.id, members: scannedMembers, ok: true as const };
+            }
+            const liveMembers = await listLiveGroupMembers(libraryRoot, group);
+            return liveMembers.ok
+              ? {
+                  groupId: group.id,
+                  members: liveMembers.value.map((member) => member.relativePath),
+                  ok: true as const,
+                }
+              : { ok: false as const };
+          }),
+        );
+        for (const resolved of resolvedMembers) {
+          if (!resolved.ok) return err({ code: "LIBRARY_IO" });
+          groupMemberPaths.set(resolved.groupId, resolved.members);
         }
       }
 
