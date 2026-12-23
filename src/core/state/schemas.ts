@@ -1,4 +1,10 @@
 import { z } from "zod";
+import {
+  defaultAppearanceSettings,
+  defaultWallpaperControls,
+  resetDynamicWallpaperControls,
+  resetWallpaperControls,
+} from "../../shared/appearance-defaults";
 import { isCategoryOrderForParent } from "../../shared/category-order";
 import {
   CategoryFolderColorsSchema,
@@ -6,6 +12,13 @@ import {
   CategoryFolderStylesSchema,
 } from "../../shared/category-styles";
 import { emptyPatchToolPaths, PatchToolPathsSchema } from "../../shared/patch-tools";
+
+export {
+  defaultAppearanceSettings,
+  defaultWallpaperControls,
+  resetDynamicWallpaperControls,
+  resetWallpaperControls,
+};
 
 export const RecycleEntrySchema = z.object({
   id: z.string().uuid(),
@@ -64,19 +77,6 @@ export const WallpaperControlSettingsSchema = z.object({
 
 export type WallpaperControlSettings = z.infer<typeof WallpaperControlSettingsSchema>;
 
-export function defaultWallpaperControls(): WallpaperControlSettings {
-  return {
-    temperature: 0,
-    saturation: 100,
-    contrast: 100,
-    scale: 100,
-    opacity: 50,
-    blur: 0,
-    positionX: 50,
-    positionY: 50,
-  };
-}
-
 const AppearanceSettingsValueSchema = z.object({
   theme: z.union([z.literal("halo"), z.literal("glass"), z.literal("high-contrast")]),
   temperature: z.number().min(-100).max(100),
@@ -106,26 +106,6 @@ export const AppearanceSettingsSchema = z.preprocess((value) => {
 }, AppearanceSettingsValueSchema);
 
 export type AppearanceSettings = z.infer<typeof AppearanceSettingsSchema>;
-
-export function resetWallpaperControls(appearance: AppearanceSettings): AppearanceSettings {
-  return { ...appearance, ...defaultWallpaperControls() };
-}
-
-export function resetDynamicWallpaperControls(appearance: AppearanceSettings): AppearanceSettings {
-  return { ...appearance, dynamicWallpaper: defaultWallpaperControls() };
-}
-
-export function defaultAppearanceSettings(): AppearanceSettings {
-  return {
-    theme: "halo",
-    ...defaultWallpaperControls(),
-    dynamicWallpaper: defaultWallpaperControls(),
-    categoryTextColor: "#9AA0AE",
-    selectedTint: "#5B6BFF",
-    navigationFontColor: "#F2F4F8FF",
-    patchCardFontColor: "#F2F4F8FF",
-  };
-}
 
 export const AppSettingsSchema = z.object({
   formatVersion: z.literal(1),

@@ -19,9 +19,15 @@ import { createPresetStateStore } from "../core/presets/preset-state";
 import { createPreviewService } from "../core/previews/preview-service";
 import { createPreviewStateStore } from "../core/previews/preview-state";
 import { createRecycleService } from "../core/recycle/recycle-service";
+import {
+  createStartupMigrationsStore,
+  markStartupMigrationsDone,
+  startupMigrationsDone,
+} from "../core/state/startup-migrations";
 import type { WallpaperEngineCatalog } from "../core/wallpapers/wallpaper-engine-catalog";
 import { createWallpaperService } from "../core/wallpapers/wallpaper-service";
 import { createWallpaperStateStore } from "../core/wallpapers/wallpaper-state";
+import { APP_VERSION } from "../shared/contracts";
 import { IPC_CHANNELS } from "../shared/ipc-contracts";
 import type { RecoveryStateDto } from "../shared/recovery-contracts";
 import type { AppPaths, LibraryRoot } from "./app-paths";
@@ -101,17 +107,29 @@ export async function createDesktopRuntime({
     store: previewStore,
   });
   if (!recoveryState.readOnly) {
-    const legacyMigration = await migrateLegacyGroups({
-      groups,
-      libraryRoot: paths.libraryRoot,
-      previews,
-    });
-    if (!legacyMigration.ok) {
-      console.error("Legacy patch-group migration failed", legacyMigration.error);
-    }
-    const patchPreviewMigration = await previews.migratePatchBindingsToLibrary(paths.libraryRoot);
-    if (!patchPreviewMigration.ok) {
-      console.error("Legacy patch preview migration failed", patchPreviewMigration.error);
+    const migrationStore = createStartupMigrationsStore(
+      win32.join(paths.dataRoot, "startup-migrations.json"),
+    );
+    if (!(await startupMigrationsDone(migrationStore, paths.libraryRoot, APP_VERSION))) {
+      const legacyMigration = await migrateLegacyGroups({
+        groups,
+        libraryRoot: paths.libraryRoot,
+        previews,
+      });
+      if (!legacyMigration.ok) {
+        console.error("Legacy patch-group migration failed", legacyMigration.error);
+      }
+      const patchPreviewMigration = await previews.migratePatchBindingsToLibrary(paths.libraryRoot);
+      if (!patchPreviewMigration.ok) {
+        console.error("Legacy patch preview migration failed", patchPreviewMigration.error);
+      }
+      if (
+        legacyMigration.ok &&
+        patchPreviewMigration.ok &&
+        !(await markStartupMigrationsDone(migrationStore, paths.libraryRoot, APP_VERSION))
+      ) {
+        console.error("Unable to persist startup migration marker");
+      }
     }
   }
   const wallpaperAssets = createManagedImageAssets({

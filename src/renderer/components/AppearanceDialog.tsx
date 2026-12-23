@@ -10,12 +10,6 @@ import {
   Type,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  defaultAppearanceSettings,
-  resetDynamicWallpaperControls,
-  resetWallpaperControls,
-  type WallpaperControlSettings,
-} from "../../core/state/schemas";
 import type {
   AppearanceSettingsDto,
   DynamicWallpaperListDto,
@@ -23,6 +17,12 @@ import type {
   WallpaperSlot,
   WallpaperStateDto,
 } from "../../shared/appearance-contracts";
+import {
+  defaultAppearanceSettings,
+  resetDynamicWallpaperControls,
+  resetWallpaperControls,
+  type WallpaperControlSettings,
+} from "../../shared/appearance-defaults";
 import { Dialog } from "./Dialog";
 
 type Props = {

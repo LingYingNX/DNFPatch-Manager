@@ -1,5 +1,5 @@
 import { COPYFILE_EXCL } from "node:constants";
-import { copyFile, mkdir, rm } from "node:fs/promises";
+import { copyFile, link, mkdir, rm } from "node:fs/promises";
 import { win32 } from "node:path";
 import { err, ok, type Result } from "../../shared/result";
 import type { FileTransactionStep } from "../filesystem/file-transaction";
@@ -83,7 +83,14 @@ export async function prepareDisableInstallItems(
             },
             ...liveRecords.map(
               (record): FileTransactionStep => ({
-                apply: () => copyFile(record.targetPath, backupPath(record)),
+                apply: async () => {
+                  try {
+                    // 同卷硬链接瞬时备份，跨卷或不支持链接的文件系统回落到整文件复制。
+                    await link(record.targetPath, backupPath(record));
+                  } catch {
+                    await copyFile(record.targetPath, backupPath(record), COPYFILE_EXCL);
+                  }
+                },
                 compensate: () => rm(backupPath(record), { force: true }),
               }),
             ),

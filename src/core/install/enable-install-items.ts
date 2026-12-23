@@ -1,9 +1,8 @@
 import { rm } from "node:fs/promises";
 import { win32 } from "node:path";
 import { err, ok, type Result } from "../../shared/result";
-import { copyFileAtomic } from "../filesystem/copy-file-atomic";
+import { copyFileAtomicWithHash } from "../filesystem/copy-file-atomic";
 import type { FileTransactionStep } from "../filesystem/file-transaction";
-import { hashFile } from "../filesystem/hash-file";
 import { pathExists } from "../filesystem/path-exists";
 import { normalizedPathKey } from "../paths/relative-path";
 import type { InstallationRecord, InstallationState } from "../state/schemas";
@@ -20,7 +19,6 @@ import { classifyPatch, type NpkPatchKind } from "./npk-type";
 
 type EnableCandidate = {
   readonly source: InstallSource;
-  readonly sourceHash: string;
   readonly targetPath: string;
 };
 
@@ -38,23 +36,36 @@ export async function enableInstallItems(
     if (!candidates.ok) return candidates;
     const transactionId = context.createId();
     const enabledAt = context.now().toISOString();
-    const records: InstallationRecord[] = candidates.value.map((candidate) => ({
-      sourceRelativePath: candidate.source.sourceRelativePath,
-      sourceHash: candidate.sourceHash,
-      targetPath: candidate.targetPath,
-      targetHash: candidate.sourceHash,
-      enabledAt,
-      transactionId,
-    }));
-    const nextState: InstallationState = {
-      ...snapshot.value.state,
-      records: [...snapshot.value.state.records, ...records],
+    const sourceHashes = new Map<string, string>();
+    const nextState = (): InstallationState => {
+      const records: InstallationRecord[] = candidates.value.map((candidate) => {
+        const hash = sourceHashes.get(candidate.targetPath);
+        if (hash === undefined) throw new Error("Missing copied file hash");
+        return {
+          sourceRelativePath: candidate.source.sourceRelativePath,
+          sourceHash: hash,
+          targetPath: candidate.targetPath,
+          targetHash: hash,
+          enabledAt,
+          transactionId,
+        };
+      });
+      return {
+        ...snapshot.value.state,
+        records: [...snapshot.value.state.records, ...records],
+      };
     };
     const transaction = await context.executeTransaction([
       ...candidates.value.map(
         (candidate): FileTransactionStep => ({
-          apply: () =>
-            copyFileExclusive(context, candidate.source.sourcePath, candidate.targetPath),
+          apply: async () => {
+            await assertInstallTargetBoundary(context.gameRoot, candidate.targetPath);
+            const hash = await copyFileAtomicWithHash(
+              candidate.source.sourcePath,
+              candidate.targetPath,
+            );
+            sourceHashes.set(candidate.targetPath, hash);
+          },
           compensate: async () => {
             await assertInstallTargetBoundary(context.gameRoot, candidate.targetPath);
             await rm(candidate.targetPath, { force: true });
@@ -62,7 +73,7 @@ export async function enableInstallItems(
         }),
       ),
       {
-        apply: () => writeInstallationState(context.store, nextState),
+        apply: () => writeInstallationState(context.store, nextState()),
         compensate: () =>
           restoreInstallationState(context.store, context.stateFile, snapshot.value),
       },
@@ -72,15 +83,6 @@ export async function enableInstallItems(
     if (error instanceof Error) return err({ code: "INSTALL_IO" });
     throw error;
   }
-}
-
-async function copyFileExclusive(
-  context: InstallBatchContext,
-  sourcePath: string,
-  targetPath: string,
-): Promise<void> {
-  await assertInstallTargetBoundary(context.gameRoot, targetPath);
-  await copyFileAtomic(sourcePath, targetPath);
 }
 
 /**
@@ -129,7 +131,7 @@ async function buildCandidates(
       return err({ code: "TARGET_CONFLICT", targetPath });
     }
     targetNames.add(targetName);
-    candidates.push({ source, sourceHash: await hashFile(source.sourcePath), targetPath });
+    candidates.push({ source, targetPath });
   }
   return ok(candidates);
 }

@@ -6,6 +6,7 @@ export default defineConfig({
   main: {
     plugins: [externalizeDepsPlugin()],
     build: {
+      minify: true,
       lib: {
         entry: resolve("src/main/main.ts"),
       },
@@ -14,6 +15,7 @@ export default defineConfig({
   preload: {
     plugins: [externalizeDepsPlugin()],
     build: {
+      minify: true,
       lib: {
         entry: resolve("src/preload/preload.ts"),
       },
@@ -28,5 +30,8 @@ export default defineConfig({
   renderer: {
     root: "src/renderer",
     plugins: [react()],
+    build: {
+      minify: true,
+    },
   },
 });

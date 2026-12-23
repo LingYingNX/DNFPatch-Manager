@@ -22,7 +22,11 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { libraryPatchBaseName, libraryPatchExtension } from "../../shared/library-patch-extensions";
-import { PATCH_TOOLS, type PatchToolId, type PatchToolPaths } from "../../shared/patch-tools";
+import {
+  PATCH_TOOLS,
+  type PatchToolId,
+  type PatchToolPaths,
+} from "../../shared/patch-tool-catalog";
 import {
   beginNativeWorkspaceDrag,
   encodeWorkspaceItemDrag,

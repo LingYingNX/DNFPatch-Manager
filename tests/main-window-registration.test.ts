@@ -14,7 +14,11 @@ vi.mock("electron", () => {
       return mocks.windows;
     }
 
-    readonly webContents = {};
+    readonly webContents = {
+      on(): void {},
+      once(): void {},
+      send(): void {},
+    };
 
     constructor() {
       mocks.windows.push(this);
@@ -45,6 +49,10 @@ vi.mock("electron", () => {
     restore(): void {}
 
     focus(): void {}
+
+    isDestroyed(): boolean {
+      return false;
+    }
   }
 
   return {

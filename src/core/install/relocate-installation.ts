@@ -1,8 +1,7 @@
-import { rm } from "node:fs/promises";
+import { rename } from "node:fs/promises";
 import { win32 } from "node:path";
 import { isPathWithin } from "../../shared/path-key";
 import { err, ok, type Result } from "../../shared/result";
-import { copyFileAtomic } from "../filesystem/copy-file-atomic";
 import type { FileTransactionStep } from "../filesystem/file-transaction";
 import { hashFile } from "../filesystem/hash-file";
 import { pathExists } from "../filesystem/path-exists";
@@ -186,28 +185,23 @@ export async function prepareRelocateInstallations(
         .filter(({ record, nextRecord }) => record.targetPath !== nextRecord.targetPath)
         .map(
           ({ record, nextRecord }): FileTransactionStep => ({
+            // 同一目标目录内改名，rename 不搬数据；跨卷不适用于这里。
             apply: async () => {
               await assertInstallTargetBoundary(context.gameRoot, record.targetPath);
               await assertInstallTargetBoundary(context.gameRoot, nextRecord.targetPath);
-              await copyFileAtomic(record.targetPath, nextRecord.targetPath);
+              if (await pathExists(nextRecord.targetPath)) {
+                const error: NodeJS.ErrnoException = new Error(
+                  `Target already exists: ${nextRecord.targetPath}`,
+                );
+                error.code = "EEXIST";
+                throw error;
+              }
+              await rename(record.targetPath, nextRecord.targetPath);
             },
             compensate: async () => {
+              await assertInstallTargetBoundary(context.gameRoot, record.targetPath);
               await assertInstallTargetBoundary(context.gameRoot, nextRecord.targetPath);
-              await rm(nextRecord.targetPath, { force: true });
-            },
-          }),
-        ),
-      ...relocations
-        .filter(({ record, nextRecord }) => record.targetPath !== nextRecord.targetPath)
-        .map(
-          ({ record, nextRecord }): FileTransactionStep => ({
-            apply: async () => {
-              await assertInstallTargetBoundary(context.gameRoot, record.targetPath);
-              await rm(record.targetPath);
-            },
-            compensate: async () => {
-              await assertInstallTargetBoundary(context.gameRoot, record.targetPath);
-              await copyFileAtomic(nextRecord.targetPath, record.targetPath);
+              await rename(nextRecord.targetPath, record.targetPath);
             },
           }),
         ),

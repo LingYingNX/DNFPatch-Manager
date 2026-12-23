@@ -133,11 +133,16 @@ const AppearanceUpdateResultSchema = apiResultSchema(
 );
 const DynamicWallpaperListResultSchema = apiResultSchema(DynamicWallpaperListDtoSchema);
 
+const bootstrapReady = new Promise<void>((resolve) => {
+  ipcRenderer.once(IPC_CHANNELS.bootstrapReady, () => resolve());
+});
+
 async function invoke<T>(
   channel: string,
   responseSchema: z.ZodType<T>,
   request?: unknown,
 ): Promise<T> {
+  await bootstrapReady;
   const response: unknown =
     request === undefined
       ? await ipcRenderer.invoke(channel)

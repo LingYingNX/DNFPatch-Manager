@@ -2,11 +2,14 @@ import { dirname, join } from "node:path";
 import { app, BrowserWindow, Menu, screen } from "electron";
 import { createAppSettingsStore, readAppSettings } from "../core/appearance/appearance-settings";
 import { createWallpaperEngineCatalog } from "../core/wallpapers/wallpaper-engine-catalog";
+import { IPC_CHANNELS } from "../shared/ipc-contracts";
 import { applyLibraryDirectory, resolveRuntimeAppPaths } from "./app-paths";
 import { createDesktopSession } from "./desktop-session";
 import { registerManagedAssetProtocol } from "./managed-asset-protocol";
 import { registerWallpaperEngineProtocol } from "./wallpaper-engine-protocol";
 import { recoverWindowPosition } from "./window-placement";
+
+process.env["UV_THREADPOOL_SIZE"] ??= "8";
 
 function createWindow(): BrowserWindow {
   const window = new BrowserWindow({
@@ -40,13 +43,12 @@ function createWindow(): BrowserWindow {
   return window;
 }
 
-function loadRenderer(window: BrowserWindow): void {
+function loadRenderer(window: BrowserWindow): Promise<void> {
   const rendererUrl = process.env["ELECTRON_RENDERER_URL"];
   if (rendererUrl === undefined) {
-    void window.loadFile(join(import.meta.dirname, "../renderer/index.html"));
-  } else {
-    void window.loadURL(rendererUrl);
+    return window.loadFile(join(import.meta.dirname, "../renderer/index.html"));
   }
+  return window.loadURL(rendererUrl);
 }
 
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
@@ -92,14 +94,28 @@ if (!hasSingleInstanceLock) {
 
     const openWindow = async (): Promise<void> => {
       const nextWindow = createWindow();
-      await createDesktopSession({
-        basePaths,
-        initialPaths: paths,
-        isPackaged: app.isPackaged,
-        wallpaperEngine,
-        window: nextWindow,
+      let bootstrapDone = false;
+      nextWindow.webContents.on("did-finish-load", () => {
+        if (bootstrapDone && !nextWindow.isDestroyed()) {
+          nextWindow.webContents.send(IPC_CHANNELS.bootstrapReady);
+        }
       });
-      loadRenderer(nextWindow);
+      const rendererLoaded = loadRenderer(nextWindow).catch(() => undefined);
+      try {
+        await createDesktopSession({
+          basePaths,
+          initialPaths: paths,
+          isPackaged: app.isPackaged,
+          wallpaperEngine,
+          window: nextWindow,
+        });
+        await rendererLoaded;
+      } finally {
+        bootstrapDone = true;
+        if (!nextWindow.isDestroyed()) {
+          nextWindow.webContents.send(IPC_CHANNELS.bootstrapReady);
+        }
+      }
     };
 
     await openWindow();

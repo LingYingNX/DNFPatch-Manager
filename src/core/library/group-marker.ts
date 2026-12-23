@@ -2,6 +2,8 @@ import { readFile } from "node:fs/promises";
 import { win32 } from "node:path";
 import { z } from "zod";
 
+export const GROUP_MARKER_FILE_NAME = ".dnf-group.json";
+
 export const GroupMarkerSchema = z.object({
   formatVersion: z.literal(1),
   id: z.string().uuid(),
@@ -14,7 +16,7 @@ export type GroupMarker = z.infer<typeof GroupMarkerSchema>;
 export async function readGroupMarker(directory: string): Promise<GroupMarker | null> {
   try {
     const raw: unknown = JSON.parse(
-      await readFile(win32.join(directory, ".dnf-group.json"), "utf8"),
+      await readFile(win32.join(directory, GROUP_MARKER_FILE_NAME), "utf8"),
     );
     const parsed = GroupMarkerSchema.safeParse(raw);
     return parsed.success ? parsed.data : null;

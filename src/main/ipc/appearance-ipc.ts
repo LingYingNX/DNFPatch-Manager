@@ -79,11 +79,11 @@ async function state(
   const settings = binding.getSettings();
   if (!settings.ok) return { ok: false, error: apiError(settings.error.code) };
   if (!wallpaperState.ok) return { ok: false, error: apiError(wallpaperState.error.code) };
-  const snapshot = await wallpaperEngine.ensureLoaded();
+  const dynamicId = wallpaperState.value.dynamicId;
   const dynamicProject =
-    wallpaperState.value.dynamicId === null
+    dynamicId === null
       ? undefined
-      : snapshot.projects.find((project) => project.id === wallpaperState.value.dynamicId);
+      : (await wallpaperEngine.ensureLoaded()).projects.find((project) => project.id === dynamicId);
   return {
     ok: true,
     value: {

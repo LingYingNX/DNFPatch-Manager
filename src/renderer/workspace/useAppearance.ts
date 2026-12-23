@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { defaultAppearanceSettings } from "../../core/state/schemas";
 import type {
   AppearanceBundleDto,
   AppearanceSettingsDto,
   DynamicWallpaperListDto,
   WallpaperSlot,
 } from "../../shared/appearance-contracts";
+import { defaultAppearanceSettings } from "../../shared/appearance-defaults";
 import type { DnfApi } from "../../shared/ipc-contracts";
 import type { Notice } from "./model";
 

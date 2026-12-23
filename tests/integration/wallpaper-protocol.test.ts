@@ -36,6 +36,16 @@ describe("file range responses", () => {
     expect(suffix.status).toBe(206);
     expect(await suffix.text()).toBe("789");
 
+    const cached = await createFileRangeResponse(
+      file,
+      10,
+      "video/mp4",
+      null,
+      "public, max-age=31536000, immutable",
+    );
+    expect(cached.headers.get("Cache-Control")).toBe("public, max-age=31536000, immutable");
+    expect(full.headers.get("Cache-Control")).toBeNull();
+
     const unsatisfiable = await createFileRangeResponse(file, 10, "video/mp4", "bytes=20-");
     expect(unsatisfiable.status).toBe(416);
     expect(unsatisfiable.headers.get("Content-Range")).toBe("bytes */10");

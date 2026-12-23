@@ -1,4 +1,4 @@
-import type { BigIntStats, Stats } from "node:fs";
+import type { BigIntStats, Dirent, Stats } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import { win32 } from "node:path";
 import type { LibraryRoot } from "../../main/app-paths";
@@ -17,7 +17,7 @@ import type { VirtualGroupService, VirtualGroupServiceError } from "../groups/gr
 import type { VirtualGroup, VirtualGroupsState } from "../groups/group-state";
 import { listLiveGroupMembers } from "../groups/live-group-members";
 import { type LibraryPathError, resolveLibraryPath } from "../paths/library-path";
-import { readGroupMarker } from "./group-marker";
+import { GROUP_MARKER_FILE_NAME, readGroupMarker } from "./group-marker";
 import {
   findMatchingPreview,
   LIBRARY_IMAGE_PREVIEW_EXTENSIONS,
@@ -35,6 +35,8 @@ export type ScanCategoryOptions = {
   readonly savedOrders?: Readonly<Record<string, readonly string[]>>;
   readonly groups?: VirtualGroupService;
   readonly groupsState?: VirtualGroupsState;
+  /** 可选输出：扫描时已算出的虚拟组 live 成员相对路径，供装饰阶段复用。 */
+  readonly liveMemberPaths?: Map<string, readonly string[]>;
 };
 
 function byName<T extends { readonly name: string }>(left: T, right: T): number {
@@ -105,32 +107,31 @@ async function scanPatchFiles(
   );
   const items = await Promise.all(
     patchNames.map(async (name): Promise<PatchItem | null> => {
-      let metadata: Stats;
-      try {
-        metadata = await stat(win32.join(directory, name));
-      } catch (error) {
-        if (isNotFoundError(error)) return null;
-        throw error;
-      }
       const baseName = win32.basename(name, win32.extname(name)).toLocaleLowerCase();
       const preview = previews.images.get(baseName) ?? null;
-      const previewRelativePath = preview === null ? null : win32.join(relativePath, preview);
-      let previewMetadata: BigIntStats | null = null;
-      if (preview !== null) {
-        try {
-          previewMetadata = await stat(win32.join(directory, preview), { bigint: true });
-        } catch (error) {
-          if (!isNotFoundError(error)) throw error;
-        }
-      }
-
       const videoName = isVideoPatchPath(name) ? (previews.videos.get(baseName) ?? null) : null;
+      const [patchStat, previewStat, videoStat] = await Promise.all([
+        settle(stat(win32.join(directory, name))),
+        preview === null
+          ? Promise.resolve(null)
+          : settle(stat(win32.join(directory, preview), { bigint: true })),
+        videoName === null
+          ? Promise.resolve(null)
+          : settle(stat(win32.join(directory, videoName), { bigint: true })),
+      ]);
+      if (!patchStat.ok) {
+        if (isNotFoundError(patchStat.error)) return null;
+        throw patchStat.error;
+      }
+      const metadata: Stats = patchStat.value;
+      if (previewStat !== null && !previewStat.ok && !isNotFoundError(previewStat.error)) {
+        throw previewStat.error;
+      }
+      const previewMetadata: BigIntStats | null = previewStat?.ok ? previewStat.value : null;
+      const previewRelativePath = preview === null ? null : win32.join(relativePath, preview);
       // The hover MP4 sits in the same directory as its BK2 patch.
       const videoRelativePath = videoName === null ? null : win32.join(relativePath, videoName);
-      const videoMetadata =
-        videoName === null
-          ? null
-          : await stat(win32.join(directory, videoName), { bigint: true }).catch(() => null);
+      const videoMetadata: BigIntStats | null = videoStat?.ok ? videoStat.value : null;
 
       return {
         kind: "patch",
@@ -154,6 +155,18 @@ async function scanPatchFiles(
   return items.filter((item): item is PatchItem => item !== null);
 }
 
+async function settle<T>(
+  promise: Promise<T>,
+): Promise<
+  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: unknown }
+> {
+  try {
+    return { ok: true, value: await promise };
+  } catch (error) {
+    return { ok: false, error };
+  }
+}
+
 function virtualGroupItem(group: VirtualGroup, patchCount: number): GroupItem {
   return {
     kind: "group",
@@ -173,11 +186,12 @@ async function scanGroupItem(
   directory: string,
   relativePath: string,
   marker: Awaited<ReturnType<typeof readGroupMarker>>,
+  preloadedEntries?: readonly Dirent[],
 ): Promise<GroupItem> {
   if (marker === null) {
     throw new Error("Group marker is required");
   }
-  const groupEntries = await readdir(directory, { withFileTypes: true });
+  const groupEntries = preloadedEntries ?? (await readdir(directory, { withFileTypes: true }));
   const groupFileNames = groupEntries
     .filter((candidate) => candidate.isFile())
     .map((candidate) => candidate.name);
@@ -207,6 +221,13 @@ type CategoryNodeScan = {
   readonly descendantPatchCount: number;
 };
 
+type ChildOutcome =
+  | { readonly kind: "group"; readonly group: GroupItem }
+  | { readonly kind: "category"; readonly scan: CategoryNodeScan }
+  | { readonly kind: "missing"; readonly relativePath: string }
+  | { readonly kind: "skip" }
+  | { readonly kind: "error"; readonly error: LibraryScanError };
+
 /**
  * 一次遍历同时产出「分类树节点」与「递归补丁/组列表」。
  * 旧实现用 scanCategoryTree 与 scanDescendantItems 各走一遍目录，两套计数已经漂移。
@@ -218,12 +239,15 @@ async function scanCategoryNode(
   groupsByCategory: ReadonlyMap<string, readonly VirtualGroup[]>,
   includeDescendantItems: boolean,
   allowMissing: boolean,
+  liveMemberPaths?: Map<string, readonly string[]>,
+  preloadedEntries?: readonly Dirent[],
 ): Promise<Result<CategoryNodeScan, LibraryScanError>> {
   const categoryPath = resolveLibraryPath(libraryRoot, relativePath);
   if (!categoryPath.ok) return categoryPath;
 
   try {
-    const entries = await readdir(categoryPath.value, { withFileTypes: true });
+    const entries =
+      preloadedEntries ?? (await readdir(categoryPath.value, { withFileTypes: true }));
     const fileNames = entries.filter((entry) => entry.isFile()).map((entry) => entry.name);
     const virtualGroups = groupsByCategory.get(pathKey(relativePath)) ?? [];
     const groupedMembers = new Set(
@@ -242,39 +266,100 @@ async function scanCategoryNode(
       if (!liveMembers.ok) {
         return err({ code: "SCAN_IO", relativePath: liveMembers.error.relativePath });
       }
-      const memberCount = liveMembers.value.length;
+      const memberPaths = liveMembers.value.map((member) => member.relativePath);
+      liveMemberPaths?.set(group.id, memberPaths);
+      const memberCount = memberPaths.length;
       virtualMemberCount += memberCount;
       ownGroups.push(virtualGroupItem(group, memberCount));
     }
 
     const childScans: CategoryNodeScan[] = [];
     let groupedPatchCount = 0;
-    for (const entry of entries.filter((candidate) => candidate.isDirectory())) {
-      const directory = win32.join(categoryPath.value, entry.name);
-      const childRelativePath = win32.join(relativePath, entry.name);
-      const marker = await readGroupMarker(directory);
-      if (marker !== null) {
-        let group: GroupItem;
+    const directoryEntries = entries.filter((candidate) => candidate.isDirectory());
+    const outcomes = await Promise.all(
+      directoryEntries.map(async (entry): Promise<ChildOutcome> => {
+        const directory = win32.join(categoryPath.value, entry.name);
+        const childRelativePath = win32.join(relativePath, entry.name);
+        let childEntries: Dirent[];
         try {
-          group = await scanGroupItem(directory, childRelativePath, marker);
+          childEntries = await readdir(directory, { withFileTypes: true });
         } catch (error) {
-          if (isNotFoundError(error)) continue;
+          if (isNotFoundError(error)) return { kind: "missing", relativePath: childRelativePath };
+          if (error instanceof Error) {
+            return { kind: "error", error: { code: "SCAN_IO", relativePath: childRelativePath } };
+          }
           throw error;
         }
-        groupedPatchCount += group.patchCount;
-        ownGroups.push(group);
+        if (
+          childEntries.some(
+            (candidate) => candidate.isFile() && candidate.name === GROUP_MARKER_FILE_NAME,
+          )
+        ) {
+          let marker: Awaited<ReturnType<typeof readGroupMarker>>;
+          try {
+            marker = await readGroupMarker(directory);
+          } catch (error) {
+            if (error instanceof Error) {
+              return { kind: "error", error: { code: "SCAN_IO", relativePath } };
+            }
+            throw error;
+          }
+          if (marker !== null) {
+            try {
+              return {
+                kind: "group",
+                group: await scanGroupItem(directory, childRelativePath, marker, childEntries),
+              };
+            } catch (error) {
+              if (isNotFoundError(error)) return { kind: "skip" };
+              if (error instanceof Error) {
+                return { kind: "error", error: { code: "SCAN_IO", relativePath } };
+              }
+              throw error;
+            }
+          }
+        }
+        const child = await scanCategoryNode(
+          libraryRoot,
+          childRelativePath,
+          savedOrders,
+          groupsByCategory,
+          includeDescendantItems,
+          true,
+          liveMemberPaths,
+          childEntries,
+        );
+        return child.ok
+          ? { kind: "category", scan: child.value }
+          : { kind: "error", error: child.error };
+      }),
+    );
+    for (const outcome of outcomes) {
+      if (outcome.kind === "error") return err(outcome.error);
+      if (outcome.kind === "group") {
+        groupedPatchCount += outcome.group.patchCount;
+        ownGroups.push(outcome.group);
         continue;
       }
-      const child = await scanCategoryNode(
-        libraryRoot,
-        childRelativePath,
-        savedOrders,
-        groupsByCategory,
-        includeDescendantItems,
-        true,
-      );
-      if (!child.ok) return child;
-      childScans.push(child.value);
+      if (outcome.kind === "category") {
+        childScans.push(outcome.scan);
+        continue;
+      }
+      if (outcome.kind === "missing") {
+        childScans.push({
+          child: {
+            name: win32.basename(outcome.relativePath),
+            relativePath: outcome.relativePath,
+            patchCount: 0,
+            childCategories: [],
+          },
+          ownPatches: [],
+          ownGroups: [],
+          descendantPatches: [],
+          descendantGroups: [],
+          descendantPatchCount: 0,
+        });
+      }
     }
 
     const groupCount = ownGroups.length;
@@ -357,6 +442,7 @@ export async function scanCategory(
     groupsByCategory,
     includeDescendants,
     false,
+    options.liveMemberPaths,
   );
   if (!scanned.ok) return scanned;
   const {

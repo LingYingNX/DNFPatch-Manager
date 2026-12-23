@@ -1,5 +1,6 @@
-import { randomUUID } from "node:crypto";
-import { copyFile, rename, rm } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { copyFile, type FileHandle, open, rename, rm } from "node:fs/promises";
 import { pathExists } from "./path-exists";
 
 export type AtomicCopyOptions = {
@@ -31,6 +32,46 @@ export async function copyFileAtomic(
     if (!replaceExisting && (await pathExists(target))) throw targetExistsError(target);
     await rename(staging, target);
   } catch (error) {
+    await rm(staging, { force: true });
+    throw error;
+  }
+}
+
+/**
+ * 单遍完成原子复制与 SHA-256：读一次源文件，同时写 staging 并计算哈希。
+ * 适合大补丁安装，避免“先整文件 hash、再整文件 copy”的第二次读取。
+ */
+export async function copyFileAtomicWithHash(
+  source: string,
+  target: string,
+  options: AtomicCopyOptions = {},
+): Promise<string> {
+  const replaceExisting = options.replaceExisting ?? false;
+  if (!replaceExisting && (await pathExists(target))) throw targetExistsError(target);
+
+  const staging = `${target}.staging-${process.pid.toString()}-${randomUUID()}`;
+  const hash = createHash("sha256");
+  let handle: FileHandle | null = null;
+  try {
+    handle = await open(staging, "wx");
+    for await (const chunk of createReadStream(source, { highWaterMark: 1024 * 1024 })) {
+      hash.update(chunk);
+      await handle.write(chunk);
+    }
+    await handle.close();
+    handle = null;
+    const digest = hash.digest("hex");
+    if (!replaceExisting && (await pathExists(target))) throw targetExistsError(target);
+    await rename(staging, target);
+    return digest;
+  } catch (error) {
+    if (handle !== null) {
+      try {
+        await handle.close();
+      } catch {
+        // 清理阶段的关闭失败不覆盖原始错误。
+      }
+    }
     await rm(staging, { force: true });
     throw error;
   }

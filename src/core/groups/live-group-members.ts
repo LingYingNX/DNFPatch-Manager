@@ -24,19 +24,27 @@ export async function listLiveGroupMembers(
   libraryRoot: LibraryRoot,
   group: VirtualGroup,
 ): Promise<Result<readonly LiveGroupMember[], LiveGroupMembersError>> {
+  const results = await Promise.all(
+    group.memberRelativePaths.map(
+      async (relativePath): Promise<Result<LiveGroupMember | null, LiveGroupMembersError>> => {
+        if (!isLibraryPatchPath(relativePath)) return ok(null);
+        const resolved = resolveLibraryPath(libraryRoot, relativePath);
+        if (!resolved.ok) return ok(null);
+        try {
+          const metadata = await lstat(resolved.value);
+          if (!metadata.isFile()) return ok(null);
+          return ok({ relativePath, sourcePath: resolved.value });
+        } catch (error) {
+          if (isNotFoundError(error)) return ok(null);
+          return err({ code: "LIVE_GROUP_MEMBERS_IO", relativePath });
+        }
+      },
+    ),
+  );
   const liveMembers: LiveGroupMember[] = [];
-  for (const relativePath of group.memberRelativePaths) {
-    if (!isLibraryPatchPath(relativePath)) continue;
-    const resolved = resolveLibraryPath(libraryRoot, relativePath);
-    if (!resolved.ok) continue;
-    try {
-      const metadata = await lstat(resolved.value);
-      if (!metadata.isFile()) continue;
-      liveMembers.push({ relativePath, sourcePath: resolved.value });
-    } catch (error) {
-      if (isNotFoundError(error)) continue;
-      return err({ code: "LIVE_GROUP_MEMBERS_IO", relativePath });
-    }
+  for (const result of results) {
+    if (!result.ok) return result;
+    if (result.value !== null) liveMembers.push(result.value);
   }
   return ok(liveMembers);
 }

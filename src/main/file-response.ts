@@ -10,6 +10,7 @@ export async function createFileRangeResponse(
   size: number,
   contentType: string,
   rangeHeader: string | null,
+  cacheControl?: string,
 ): Promise<Response> {
   const range = parseByteRange(rangeHeader, size);
   if (range !== null && !range.ok) {
@@ -21,12 +22,16 @@ export async function createFileRangeResponse(
 
   try {
     if (range === null) {
-      return new Response(new Uint8Array(await readFile(absolutePath)), {
-        headers: {
-          "Content-Type": contentType,
-          "Content-Length": String(size),
-          "Accept-Ranges": "bytes",
-        },
+      const data = await readFile(absolutePath);
+      return new Response(new Uint8Array(data.buffer, data.byteOffset, data.byteLength), {
+        headers: responseHeaders(
+          {
+            "Content-Type": contentType,
+            "Content-Length": String(size),
+            "Accept-Ranges": "bytes",
+          },
+          cacheControl,
+        ),
       });
     }
 
@@ -36,14 +41,17 @@ export async function createFileRangeResponse(
     try {
       const buffer = Buffer.allocUnsafe(length);
       await handle.read(buffer, 0, length, start);
-      return new Response(new Uint8Array(buffer), {
+      return new Response(new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength), {
         status: 206,
-        headers: {
-          "Content-Type": contentType,
-          "Content-Length": String(length),
-          "Content-Range": `bytes ${start}-${end}/${size}`,
-          "Accept-Ranges": "bytes",
-        },
+        headers: responseHeaders(
+          {
+            "Content-Type": contentType,
+            "Content-Length": String(length),
+            "Content-Range": `bytes ${start}-${end}/${size}`,
+            "Accept-Ranges": "bytes",
+          },
+          cacheControl,
+        ),
       });
     } finally {
       await handle.close();
@@ -52,4 +60,11 @@ export async function createFileRangeResponse(
     if (error instanceof Error) return new Response(null, { status: 404 });
     throw error;
   }
+}
+
+function responseHeaders(
+  base: Record<string, string>,
+  cacheControl: string | undefined,
+): Record<string, string> {
+  return cacheControl === undefined ? base : { ...base, "Cache-Control": cacheControl };
 }

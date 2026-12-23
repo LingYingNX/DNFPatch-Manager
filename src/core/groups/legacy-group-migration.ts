@@ -8,7 +8,7 @@ import { err, ok, type Result } from "../../shared/result";
 import type { FileTransactionError, FileTransactionStep } from "../filesystem/file-transaction";
 import { executeFileTransaction } from "../filesystem/file-transaction";
 import { pathExists } from "../filesystem/path-exists";
-import { type GroupMarker, readGroupMarker } from "../library/group-marker";
+import { GROUP_MARKER_FILE_NAME, type GroupMarker, readGroupMarker } from "../library/group-marker";
 import { findMatchingPreview, LIBRARY_PREVIEW_EXTENSIONS } from "../library/library-preview";
 import type { LibraryPathError } from "../paths/library-path";
 import type { PreviewService, PreviewServiceError } from "../previews/preview-service";
@@ -51,38 +51,59 @@ async function discoverLegacyGroups(
   const visit = async (
     directoryPath: string,
     directoryRelativePath: string,
+    preloadedEntries?: readonly Dirent[],
   ): Promise<Result<void, LegacyGroupMigrationError>> => {
     let entries: Dirent[];
-    try {
-      entries = await readdir(directoryPath, { withFileTypes: true });
-    } catch {
-      return err({
-        code: "LEGACY_GROUP_IO",
-        relativePath: directoryRelativePath,
-      });
+    if (preloadedEntries !== undefined) {
+      entries = [...preloadedEntries];
+    } else {
+      try {
+        entries = await readdir(directoryPath, { withFileTypes: true });
+      } catch {
+        return err({
+          code: "LEGACY_GROUP_IO",
+          relativePath: directoryRelativePath,
+        });
+      }
     }
 
     for (const entry of entries.filter((candidate) => candidate.isDirectory())) {
       const childDirectoryPath = win32.join(directoryPath, entry.name);
       const childRelativePath = win32.join(directoryRelativePath, entry.name);
-      let marker: GroupMarker | null;
+      let childEntries: Dirent[];
       try {
-        marker = await readGroupMarker(childDirectoryPath);
+        childEntries = await readdir(childDirectoryPath, { withFileTypes: true });
       } catch {
         return err({ code: "LEGACY_GROUP_IO", relativePath: childRelativePath });
       }
-      if (marker !== null) {
+      if (
+        childEntries.some(
+          (candidate) => candidate.isFile() && candidate.name === GROUP_MARKER_FILE_NAME,
+        )
+      ) {
+        let marker: GroupMarker | null;
+        try {
+          marker = await readGroupMarker(childDirectoryPath);
+        } catch {
+          return err({ code: "LEGACY_GROUP_IO", relativePath: childRelativePath });
+        }
+        if (marker === null) {
+          const nested = await visit(childDirectoryPath, childRelativePath, childEntries);
+          if (!nested.ok) return nested;
+          continue;
+        }
         const prepared = await prepareLegacyGroup(
           childDirectoryPath,
           childRelativePath,
           directoryRelativePath,
           marker,
+          childEntries,
         );
         if (!prepared.ok) return prepared;
         groups.push(prepared.value);
         continue;
       }
-      const nested = await visit(childDirectoryPath, childRelativePath);
+      const nested = await visit(childDirectoryPath, childRelativePath, childEntries);
       if (!nested.ok) return nested;
     }
     return ok(undefined);
@@ -97,11 +118,14 @@ async function prepareLegacyGroup(
   directoryRelativePath: string,
   categoryRelativePath: string,
   marker: GroupMarker,
+  preloadedEntries?: readonly Dirent[],
 ): Promise<Result<LegacyGroup, LegacyGroupMigrationError>> {
   const markerPath = win32.join(directoryPath, ".dnf-group.json");
   try {
     const [entries, markerContents] = await Promise.all([
-      readdir(directoryPath, { withFileTypes: true }),
+      preloadedEntries === undefined
+        ? readdir(directoryPath, { withFileTypes: true })
+        : Promise.resolve([...preloadedEntries]),
       readFile(markerPath, "utf8"),
     ]);
     const fileNames = entries.filter((entry) => entry.isFile()).map((entry) => entry.name);

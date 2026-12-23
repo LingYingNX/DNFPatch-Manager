@@ -31,8 +31,13 @@ export function registerManagedAssetProtocol(paths: AppPaths): void {
     try {
       const extension = win32.extname(resolved.value).slice(1).toLocaleLowerCase();
       const mime = extension === "jpg" ? "jpeg" : extension;
-      return new Response(await readFile(resolved.value), {
-        headers: { "Content-Type": `image/${mime}` },
+      const data = await readFile(resolved.value);
+      return new Response(new Uint8Array(data.buffer, data.byteOffset, data.byteLength), {
+        headers: {
+          "Content-Type": `image/${mime}`,
+          "Content-Length": String(data.byteLength),
+          "Cache-Control": "public, max-age=31536000, immutable",
+        },
       });
     } catch (error) {
       if (error instanceof Error) return new Response(null, { status: 404 });
@@ -51,6 +56,15 @@ export function registerLibraryPreviewProtocol(paths: AppPaths): void {
     const info = await statLibraryPreviewFile(paths.libraryRoot, request.url);
     if (!info.ok) return new Response(null, { status: 404 });
     const { absolutePath, size, contentType } = info.value;
-    return createFileRangeResponse(absolutePath, size, contentType, request.headers.get("range"));
+    const cacheControl = request.url.includes("?v=")
+      ? "public, max-age=31536000, immutable"
+      : "no-cache";
+    return createFileRangeResponse(
+      absolutePath,
+      size,
+      contentType,
+      request.headers.get("range"),
+      cacheControl,
+    );
   });
 }

@@ -82,12 +82,14 @@ export function createLibraryReadModel({
         savedOrders: savedOrdersValue,
         groups: groupsForScan,
       });
+      const liveMemberPaths = new Map<string, readonly string[]>();
       const scanned = await scanCache.getOrLoad(scanKey, () =>
         scanCategory(libraryRoot, request.relativePath, {
           includeDescendants: request.includeDescendants,
           savedOrders: savedOrdersValue,
           ...(groupsForScan === null ? {} : { groupsState: groupsForScan }),
           ...(groupsForScan === null ? { groups } : {}),
+          liveMemberPaths,
         }),
       );
       if (!scanned.ok) return scanned;
@@ -98,6 +100,11 @@ export function createLibraryReadModel({
       const groupMemberPaths = new Map<string, readonly string[]>();
       if (groupState.ok) {
         for (const group of groupState.value.groups) {
+          const scannedMembers = liveMemberPaths.get(group.id);
+          if (scannedMembers !== undefined) {
+            groupMemberPaths.set(group.id, scannedMembers);
+            continue;
+          }
           const liveMembers = await listLiveGroupMembers(libraryRoot, group);
           if (!liveMembers.ok) return err({ code: "LIBRARY_IO" });
           groupMemberPaths.set(

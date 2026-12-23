@@ -36,6 +36,8 @@ export type Notice = {
 };
 
 const ITEM_DATE_FORMATTER = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium" });
+const ITEM_DATE_CACHE_LIMIT = 2000;
+const itemDateCache = new Map<number, string>();
 
 export function isRootPatch(item: WorkspaceItem): item is PatchItem {
   return item.kind === "patch" && item.relativePath.split(/[\\/]/u).length === 1;
@@ -77,9 +79,13 @@ export function itemDescription(item: WorkspaceItem): string {
 }
 
 export function itemDate(item: WorkspaceItem): string {
-  return ITEM_DATE_FORMATTER.format(
-    new Date(item.kind === "patch" ? item.modifiedAt : item.createdAt),
-  );
+  const timestamp = new Date(item.kind === "patch" ? item.modifiedAt : item.createdAt).getTime();
+  const cached = itemDateCache.get(timestamp);
+  if (cached !== undefined) return cached;
+  const formatted = ITEM_DATE_FORMATTER.format(timestamp);
+  if (itemDateCache.size >= ITEM_DATE_CACHE_LIMIT) itemDateCache.clear();
+  itemDateCache.set(timestamp, formatted);
+  return formatted;
 }
 
 export function itemType(item: WorkspaceItem): string {

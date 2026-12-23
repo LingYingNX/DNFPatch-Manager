@@ -14,7 +14,7 @@ import {
   Users,
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
-import { PATCH_TOOLS } from "../../shared/patch-tools";
+import { PATCH_TOOLS } from "../../shared/patch-tool-catalog";
 import type { AppUpdate } from "../workspace/useAppUpdate";
 import type { DirectorySetting, DirectorySettings } from "../workspace/useDirectorySettings";
 import type { PatchToolSetting, PatchTools } from "../workspace/usePatchTools";
