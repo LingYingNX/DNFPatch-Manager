@@ -215,6 +215,14 @@
   transform: scale(1);
 }
 
+@starting-style {
+  .item-preview-hover-zone:hover .item-preview-hover-image {
+    opacity: 0;
+    visibility: hidden;
+    transform: scale(0.94);
+  }
+}
+
 .item-preview-hover-video {
   position: absolute;
   top: 0;

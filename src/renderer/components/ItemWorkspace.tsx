@@ -175,10 +175,24 @@ function HoverPreview({
 }): React.JSX.Element {
   const [hovered, setHovered] = useState(false);
   const videoUrl = hoverVideoUrl(item);
+  const zoneRef = useRef<HTMLSpanElement | null>(null);
+  useEffect(() => {
+    const shell = zoneRef.current?.parentElement;
+    if (shell === null || shell === undefined) return;
+    const enter = (): void => setHovered(true);
+    const leave = (): void => setHovered(false);
+    shell.addEventListener("mouseenter", enter);
+    shell.addEventListener("mouseleave", leave);
+    return () => {
+      shell.removeEventListener("mouseenter", enter);
+      shell.removeEventListener("mouseleave", leave);
+    };
+  }, []);
   return (
     <span
       aria-hidden="true"
       className="item-preview-hover-zone"
+      ref={zoneRef}
       onDoubleClick={(event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -189,12 +203,10 @@ function HoverPreview({
         onSelectPreview(item);
       }}
       onMouseEnter={(event) => {
-        setHovered(true);
         const video = event.currentTarget.querySelector("video");
         if (video !== null) void video.play().catch(() => {});
       }}
       onMouseLeave={(event) => {
-        setHovered(false);
         const video = event.currentTarget.querySelector("video");
         if (video !== null) {
           video.pause();

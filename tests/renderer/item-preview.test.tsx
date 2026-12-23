@@ -112,12 +112,12 @@ describe("item previews", () => {
     expect(hoverZone).toBeInTheDocument();
     expect(patchShell?.querySelector(".item-preview-hover-dot")).toBeInTheDocument();
     expect(patchShell?.querySelector(".item-preview-hover-image")).toBeNull();
-    fireEvent.mouseEnter(hoverZone as Element);
+    fireEvent(patchShell as Element, new MouseEvent("mouseenter"));
     expect(patchShell?.querySelector(".item-preview-hover-image")).toHaveAttribute(
       "src",
       "dnf-library://library/coat.png?thumb=1",
     );
-    fireEvent.mouseLeave(hoverZone as Element);
+    fireEvent(patchShell as Element, new MouseEvent("mouseleave"));
     expect(patchShell?.querySelector(".item-preview-hover-image")).toBeNull();
 
     const missingPreviewCard = screen.getByRole("button", { name: "sword.npk" });
