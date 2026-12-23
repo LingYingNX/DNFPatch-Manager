@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -6,11 +6,13 @@ import { createManagedImageAssets } from "../../src/core/assets/managed-image-as
 import { createVirtualGroupService } from "../../src/core/groups/group-service";
 import { createInstallationStateStore } from "../../src/core/install/installation-state";
 import { createCategoryOrderService } from "../../src/core/library/category-order-service";
+import type { LibraryScanError } from "../../src/core/library/scanner";
 import { createPreviewService } from "../../src/core/previews/preview-service";
 import { createPreviewStateStore } from "../../src/core/previews/preview-state";
 import { resolveAppPaths } from "../../src/main/app-paths";
 import { createLibraryReadModel } from "../../src/main/library/library-read-model";
 import { createScanCache, type ScanCache } from "../../src/main/library/scan-cache";
+import type { Result } from "../../src/shared/result";
 
 const temporaryDirectories: string[] = [];
 const scanCaches: ScanCache[] = [];
@@ -24,11 +26,13 @@ afterEach(async () => {
 });
 
 type FixtureOptions = {
+  readonly cacheFactory?: (libraryRoot: string) => ScanCache;
   readonly corruptInstallation?: boolean;
   readonly readOnly?: boolean;
 };
 
 async function createFixture({
+  cacheFactory,
   corruptInstallation = false,
   readOnly = false,
 }: FixtureOptions = {}) {
@@ -92,7 +96,7 @@ async function createFixture({
         }),
   );
 
-  const scanCache = createScanCache(paths.libraryRoot);
+  const scanCache = cacheFactory?.(paths.libraryRoot) ?? createScanCache(paths.libraryRoot);
   scanCaches.push(scanCache);
   const scheduled: string[][] = [];
   const previewAssets = createManagedImageAssets({
@@ -166,6 +170,41 @@ describe("library read model", () => {
       "c.bk2",
     ]);
     expect(scheduled).toEqual([]);
+  });
+
+  it("reuses a cached group scan and invalidates it when group state changes", async () => {
+    let loads = 0;
+    const entries = new Map<string, Promise<Result<unknown, LibraryScanError>>>();
+    const { paths, readModel } = await createFixture({
+      cacheFactory: () => {
+        const cache: ScanCache = {
+          getOrLoad: <T>(key: string, load: () => Promise<Result<T, LibraryScanError>>) => {
+            const existing = entries.get(key);
+            if (existing !== undefined) return existing as Promise<Result<T, LibraryScanError>>;
+            const result = load();
+            loads += 1;
+            entries.set(key, result);
+            return result;
+          },
+          invalidate: () => entries.clear(),
+          dispose: () => entries.clear(),
+        };
+        return cache;
+      },
+    });
+
+    await readModel.scanGroupView(groupId);
+    await readModel.scanGroupView(groupId);
+    expect(loads).toBe(1);
+
+    const groupsFile = join(paths.dataRoot, "groups.json");
+    const state = JSON.parse(await readFile(groupsFile, "utf8"));
+    state.groups[0].name = "改名后的组";
+    await writeFile(groupsFile, JSON.stringify(state));
+
+    const refreshed = await readModel.scanGroupView(groupId);
+    expect(loads).toBe(2);
+    expect(refreshed.ok ? refreshed.value.group.name : refreshed).toBe("改名后的组");
   });
 
   it("uses empty installation state only in read-only recovery", async () => {

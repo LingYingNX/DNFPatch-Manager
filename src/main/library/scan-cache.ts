@@ -1,19 +1,21 @@
 import { type FSWatcher, watch } from "node:fs";
 import type { LibraryScanError } from "../../core/library/scanner";
-import type { CategorySnapshot } from "../../shared/library-dto";
 import type { Result } from "../../shared/result";
 
 const CACHE_TTL_MS = 5_000;
 
-type ScanResult = Result<CategorySnapshot, LibraryScanError>;
+type ScanResult<T> = Result<T, LibraryScanError>;
 
 type CacheEntry = {
   readonly createdAt: number;
-  readonly result: Promise<ScanResult>;
+  readonly result: Promise<ScanResult<unknown>>;
 };
 
 export type ScanCache = {
-  readonly getOrLoad: (key: string, load: () => Promise<ScanResult>) => Promise<ScanResult>;
+  readonly getOrLoad: <T>(
+    key: string,
+    load: () => Promise<ScanResult<T>>,
+  ) => Promise<ScanResult<T>>;
   readonly invalidate: () => void;
   readonly dispose: () => void;
 };
@@ -36,10 +38,10 @@ export function createScanCache(libraryRoot: string): ScanCache {
   }
 
   return {
-    getOrLoad(key, load) {
+    getOrLoad<T>(key: string, load: () => Promise<ScanResult<T>>) {
       const existing = entries.get(key);
       if (existing !== undefined && Date.now() - existing.createdAt < CACHE_TTL_MS) {
-        return existing.result;
+        return existing.result as Promise<ScanResult<T>>;
       }
       const result = load();
       entries.set(key, { createdAt: Date.now(), result });

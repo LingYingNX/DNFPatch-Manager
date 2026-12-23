@@ -134,11 +134,17 @@ export function createLibraryReadModel({
     },
 
     async scanGroupView(groupId) {
-      const [scanned, installation, previewState] = await Promise.all([
-        scanGroup(libraryRoot, groupId, { groups }),
+      const [groupState, installation, previewState] = await Promise.all([
+        groups.list(),
         readInstallationState(installationStore),
         previews.read(),
       ]);
+      const scanned = groupState.ok
+        ? await scanCache.getOrLoad(
+            JSON.stringify({ kind: "group", groupId, groups: groupState.value }),
+            () => scanGroup(libraryRoot, groupId, { groups }),
+          )
+        : await scanGroup(libraryRoot, groupId, { groups });
       if (!scanned.ok) return scanned;
       if (!installation.ok && !readOnly) return installation;
       if (!previewState.ok && !readOnly) return previewState;
