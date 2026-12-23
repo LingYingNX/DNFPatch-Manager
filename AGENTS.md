@@ -1,5 +1,5 @@
 <!-- FOR AI AGENTS - Human readability is a side effect, not a goal -->
-<!-- Managed by agent: keep sections and order; edit content, not structure. Last updated: 2026-12-22 -->
+<!-- Managed by agent: keep sections and order; edit content, not structure. Last updated: 2026-12-23 -->
 
 # AGENTS.md
 
@@ -70,7 +70,7 @@ pnpm doctor                      # react-doctor 诊断
 | `src/core/groups` | 虚拟分组与迁移 |
 | `src/core/presets` | 预设 |
 | `src/core/appearance` · `src/core/wallpapers` | 外观设置与壁纸 |
-| `src/core/concurrency` | async-mutex |
+| `src/core/concurrency` | async-mutex、有界并发 `mapWithConcurrency` |
 | `tests/` | 单元/集成/端到端测试 |
 | `docs/` | 用户手册、项目记忆、ADR、规划/规格、审计 |
 | `scripts/` | 产物校验等打包脚本 |
@@ -118,7 +118,7 @@ pnpm doctor                      # react-doctor 诊断
 ### 工作范围
 
 - 只改任务点名的部分，不做顺手重构或重排。
-- 分类改名/移动统一经 `src/core/application/category-relocation-service.ts` 迁移目录与关联状态；组成员 live member 统一走 `src/core/groups/live-group-members.ts` 的 `listLiveGroupMembers`，安装源、分类扫描、组详情和开关装饰不得各自判断；补丁 hash 必须流式读取；扫描缓存由 `src/main/library/scan-cache.ts` 统一管理，键含排序与组状态，安装/预览装饰不缓存。
+- 分类改名/移动统一经 `src/core/application/category-relocation-service.ts` 迁移目录与关联状态；组成员 live member 统一走 `src/core/groups/live-group-members.ts` 的 `listLiveGroupMembers`，安装源、分类扫描、组详情和开关装饰不得各自判断；补丁 hash 必须流式读取；扫描缓存与持久化扫描索引分别由 `src/main/library/scan-cache.ts`、`src/main/library/scan-index.ts` 管理，键含排序与组状态，安装/预览装饰不缓存；启动状态读取统一走 `getBootstrap` 批量 IPC。
 - OpenSpec：根目录存在 `openspec/` 时，先运行 `openspec list --json` 和 `openspec list --specs --json`；有未完成 tasks 的 change 用 `openspec-apply-change` 继续，全部完成则提示归档。
 - 发明新模式前，先读树内不少于 2 个相似模块再对齐。
 - 复用已有辅助；仅当没有现成覆盖时才新增依赖。`dependencies` 只放运行时 `require` 加载的包（`electron-updater`、`zod`）；只被 Vite 打进 renderer 的（`react`、`react-dom`、`lucide-react`）放 `devDependencies`，否则 electron-builder 会把整份源码塞进 `app.asar`。判断依据是 `out/main/main.js` 与 `out/preload/preload.cjs` 的实际 `require`；移动分组后必须重打包并启动产物验证。

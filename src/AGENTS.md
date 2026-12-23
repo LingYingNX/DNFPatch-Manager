@@ -1,4 +1,4 @@
-<!-- Managed by agent: keep sections and order; edit content, not structure. Last updated: 2026-12-15 -->
+<!-- Managed by agent: keep sections and order; edit content, not structure. Last updated: 2026-12-23 -->
 
 # AGENTS.md — src
 
@@ -15,20 +15,26 @@ Electron 主进程、预加载桥、渲染进程 React UI 与共享类型。补�
 | `src/main/library/library-read-model.ts` | 分类/组详情的读取编排：状态读取、live member、安装/预览装饰与 BK2 预览调度 |
 | `src/main/desktop-session.ts` | 当前库的启动、切换、handler 重注册与 runtime dispose |
 | `src/main/ipc/directory-settings-ipc.ts` | `AppSettingsBinding` 与游戏目录/补丁资源库目录/补丁制作工具 exe 路径的 validate、in-use guard、persist |
+| `src/main/ipc/bootstrap-ipc.ts` | 启动状态批量读取（`app:get-bootstrap`，契约在 `src/shared/bootstrap-contracts.ts`）；只读恢复模式必须放行 |
 | `src/main/ipc/patch-tool-launcher.ts` | 右键「打开方式」启动外部补丁制作工具的唯一入口（detached 子进程，补丁路径作为独立参数） |
 | `src/main/ipc/patch-drag-ipc.ts` | 卡片拖出到桌面/QQ 等外部程序：校验库内补丁后调用 `webContents.startDrag`（icon 必须非空） |
 | `src/core/library/category-export.ts` | 分类右键「导出」：递归复制分类下 `.npk`/`.bk2` 到目标同名文件夹，保留原文件 |
 | `src/main/ipc/category-export-ipc.ts` | 分类导出 IPC：目录选择框 + `exportCategoryPatches` |
 | `src/main/library-schemes.ts` | 自定义 scheme（`dnf-asset:` / `dnf-library:` / `dnf-wallpaper:`）与特权声明，须与 `renderer/index.html` 的 CSP 同源 |
 | `src/main/wallpaper-engine-protocol.ts` | `dnf-wallpaper:` 协议：只服务已扫描 Wallpaper Engine 项目目录内的预览图、视频与网页壁纸资源；扫描根来自设置里手动指定的 `wallpaperEngineDirectory`（不自动探测 Steam） |
+| `src/main/preview-thumbnails.ts` | 大图 512px PNG 缩略图磁盘缓存与启动后 1.2s 空闲预热 |
 | `src/main/library/video-preview-generator.ts` | BK2 预览生成：探测本机外部转换器，产出同名 JPG 封面与 MP4 |
 | `src/preload/` | `contextBridge` 暴露给渲染进程的 `DnfApi` |
 | `src/renderer/` | React 界面（`components/`、`styles/`、`workspace/`） |
 | `src/renderer/workspace/useDirectorySettings.ts` | 游戏目录与补丁资源库目录的统一 save/select/busy/notice 状态 |
+| `src/renderer/workspace/virtual-window.ts` | 大列表虚拟化窗口计算（默认超过 24 行才启用，小列表保持全量 DOM） |
 | `src/core/` | 按业务域拆分的逻辑，不得依赖 renderer 组件 |
 | `src/core/application/category-relocation-service.ts` | 分类改名/移动时统一迁移目录、安装记录、组、预览、预设、排序与样式 |
 | `src/core/groups/live-group-members.ts` | 组 live member 的唯一判定，安装源、扫描和开关装饰共用 |
-| `src/main/library/scan-cache.ts` | 扫描结果短时缓存与目录变化失效 |
+| `src/core/concurrency/bounded-map.ts` | 有界并发 `mapWithConcurrency`：结果保序，全部任务结束后按输入顺序抛出首个错误 |
+| `src/core/filesystem/hash-file.ts` | 流式 SHA-256：≥32MB 文件进入最多 4 个可复用 worker，失败回退主线程 |
+| `src/main/library/scan-cache.ts` | 扫描结果短时缓存；目录变化按分类路径粒度失效，根/组/未知路径保守清空 |
+| `src/main/library/scan-index.ts` | 根/分类级持久化扫描索引：目录子树指纹校验，`createScanIndexProvider` 按分类懒创建，分类少于 64 项不落盘 |
 | `src/core/paths/relative-path.ts` | 主进程侧相对路径工具（父路径、`.npk` 判断、`win32.normalize` 身份） |
 | `src/shared/path-key.ts` | 主/渲染进程共用的纯字符串路径键（`pathKey`、`isPathWithin`） |
 | `src/shared/relative-path-guard.ts` | 拒绝绝对路径与 `..` 穿越的校验器，供各契约 schema 组合 |
@@ -93,6 +99,11 @@ pnpm build
 - 分类改名/移动必须调用 `core/application/category-relocation-service.ts`，同时迁移安装记录、组、预览、预设、排序与样式；不要只重命名目录。
 - 补丁卡片拖出（带 `.npk`/`.bk2`）统一走 `webContents.startDrag`（`src/main/ipc/patch-drag-ipc.ts`）：`icon` 为空时 Electron 会静默不启动拖拽；原生拖拽回窗口的 drop 事件晚于 `startDrag` 返回，`item-drag.ts` 的拖拽会话必须延迟清理，drop 处理器用 `readWorkspaceItemDrag` 读取项目、`workspaceItemDropEffect` 设置 `copy`，不要各自 `getData`。纯组卡片没有实体文件，仍走 HTML5 自定义 MIME。
 - 分类右键「导出」是复制语义，必须走 `core/library/category-export.ts` 并保持只复制补丁文件；导出位置在补丁库或源文件夹内部时拒绝。
+- 启动状态读取：渲染层首屏目录/工具/外观/分类样式/预设/回收站/恢复/窗口状态走 `app:get-bootstrap` 一次批量 IPC；preload 只在字段首次调用时消费批量结果，后续刷新必须回落原通道。新增只读通道必须同时加入 `src/main/ipc/recovery-mode.ts` 的 `READ_CHANNELS`，否则只读恢复模式会把它当写操作屏蔽。
+- 设置/外观对话框由 `WorkspaceApp` 动态导入（`useLoadedComponent`，挂载后立即预热；不要改回 `React.lazy`，首开会多约 300ms Suspense 等待）；对话框测试必须 `await screen.findByRole("dialog", ...)`，不要恢复同步导入。
+- 大列表（>24 行）由 `virtual-window.ts` 只渲染可见窗口；改 `ItemWorkspace` 时保留小列表全量 DOM 与滚动占位。
+- 扫描索引只缓存目录指纹（目录 mtime + 条目名称）匹配的快照，不检测关闭期间的原地内容修改；扫描缓存/索引键必须包含 `savedOrdersKey` 与 `groupsKey`；运行时文件变化由 `scan-cache` 的 watcher 按分类路径失效。
+- 批量安装/导入/重定位校验统一用 `mapWithConcurrency` 做有界并发（预检与复制上限 4），错误按输入顺序返回，部分失败先清理已写目标再抛出，不要改成无界 `Promise.all` 直接写盘。
 
 ## 视频补丁（BK2）
 
@@ -131,6 +142,7 @@ pnpm build
 | 回收站相对路径越界校验 | `core/recycle/recycle-items.ts` 的 `resolveRecyclePath` | 回收站根与库根不同，**不要**改用 `resolveLibraryPath` |
 | 判断是否为工作区项目拖拽 | `renderer/workspace/item-drag.ts` 的 `isWorkspaceItemsDrag` | 勿写本地副本（曾在 `ItemWorkspace`/`CategoryTree` 各有一份） |
 | 组成员是否为 live member | `core/groups/live-group-members.ts` 的 `listLiveGroupMembers` | 安装源、分类扫描、组扫描和开关装饰统一复用；缺失、目录、扩展名不符都跳过 |
+| 有界并发映射 | `core/concurrency/bounded-map.ts` 的 `mapWithConcurrency` | 结果顺序与输入一致；全部任务结束后按输入顺序抛出首个错误 |
 
 约束：
 
