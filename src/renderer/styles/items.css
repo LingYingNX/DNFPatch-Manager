@@ -19,9 +19,8 @@
   padding: 18px 0 var(--space-2);
 }
 
-.item-load-more {
-  grid-column: 1 / -1;
-  height: 1px;
+.item-virtual-window {
+  min-width: 0;
 }
 
 .item-grid[data-card-size="small"] {

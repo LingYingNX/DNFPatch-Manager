@@ -38,6 +38,7 @@ import {
 import { inspectRecoveryState } from "./ipc/recovery-mode";
 import { createLibraryReadModel, type LibraryReadModel } from "./library/library-read-model";
 import { createScanCache, type ScanCache } from "./library/scan-cache";
+import { createScanIndex } from "./library/scan-index";
 import {
   createVideoPreviewScheduler,
   type VideoPreviewScheduler,
@@ -149,6 +150,16 @@ export async function createDesktopRuntime({
   );
   const videoToolRoots = [win32.dirname(defaultLibraryRoot), process.resourcesPath];
   const scanCache = createScanCache(paths.libraryRoot);
+  const scanIndex = {
+    flat: createScanIndex({
+      file: win32.join(paths.dataRoot, "scan-index-flat.json"),
+      libraryRoot: paths.libraryRoot,
+    }),
+    tree: createScanIndex({
+      file: win32.join(paths.dataRoot, "scan-index-tree.json"),
+      libraryRoot: paths.libraryRoot,
+    }),
+  };
   const videoPreviewScheduler = createVideoPreviewScheduler({
     libraryRoot: paths.libraryRoot,
     searchRoots: videoToolRoots,
@@ -170,6 +181,7 @@ export async function createDesktopRuntime({
     previews,
     readOnly: recoveryState.readOnly,
     scanCache,
+    scanIndex,
     videoPreviewScheduler,
   });
   const mutationMutex = createAsyncMutex();

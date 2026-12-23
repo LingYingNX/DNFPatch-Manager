@@ -12,7 +12,7 @@ import {
   type InstallationState,
 } from "../../core/state/schemas";
 import type { CategorySnapshot, GroupSnapshot } from "../../shared/library-dto";
-import { err, type Result } from "../../shared/result";
+import { err, ok, type Result } from "../../shared/result";
 import type { LibraryRoot } from "../app-paths";
 import {
   decorateGroupSnapshotWithInstallation,
@@ -21,6 +21,7 @@ import {
   decorateSnapshotWithPreviews,
 } from "../ipc/decorate-snapshot";
 import type { ScanCache } from "./scan-cache";
+import type { ScanIndex, ScanIndexState } from "./scan-index";
 import { collectMissingVideoPreviews, type VideoPreviewScheduler } from "./video-preview-scheduler";
 
 export type LibraryReadError =
@@ -50,6 +51,10 @@ type LibraryReadModelOptions = {
   readonly previews: PreviewService;
   readonly readOnly: boolean;
   readonly scanCache: ScanCache;
+  readonly scanIndex?: {
+    readonly flat: ScanIndex;
+    readonly tree: ScanIndex;
+  };
   readonly videoPreviewScheduler: Pick<VideoPreviewScheduler, "schedule">;
 };
 
@@ -62,6 +67,7 @@ export function createLibraryReadModel({
   previews,
   readOnly,
   scanCache,
+  scanIndex,
   videoPreviewScheduler,
 }: LibraryReadModelOptions): LibraryReadModel {
   return {
@@ -82,16 +88,35 @@ export function createLibraryReadModel({
         savedOrders: savedOrdersValue,
         groups: groupsForScan,
       });
+      const rootIndex =
+        request.relativePath === "" && scanIndex !== undefined
+          ? request.includeDescendants
+            ? scanIndex.tree
+            : scanIndex.flat
+          : null;
+      const indexState: ScanIndexState = {
+        groupsKey: JSON.stringify(groupsForScan),
+        savedOrdersKey: JSON.stringify(savedOrdersValue),
+      };
       const liveMemberPaths = new Map<string, readonly string[]>();
-      const scanned = await scanCache.getOrLoad(scanKey, () =>
-        scanCategory(libraryRoot, request.relativePath, {
+      const scanned = await scanCache.getOrLoad(scanKey, async () => {
+        if (rootIndex !== null) {
+          const restored = await rootIndex.load(indexState);
+          if (restored !== null) return ok(restored);
+        }
+        const snapshotFingerprint = rootIndex === null ? null : await rootIndex.fingerprint();
+        const result = await scanCategory(libraryRoot, request.relativePath, {
           includeDescendants: request.includeDescendants,
           savedOrders: savedOrdersValue,
           ...(groupsForScan === null ? {} : { groupsState: groupsForScan }),
           ...(groupsForScan === null ? { groups } : {}),
           liveMemberPaths,
-        }),
-      );
+        });
+        if (rootIndex !== null && result.ok && !readOnly && snapshotFingerprint !== null) {
+          void rootIndex.save(result.value, indexState, snapshotFingerprint).catch(() => undefined);
+        }
+        return result;
+      });
       if (!scanned.ok) return scanned;
       if (!installation.ok && !readOnly) return installation;
       if (!previewState.ok && !readOnly) return previewState;

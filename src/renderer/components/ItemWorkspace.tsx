@@ -20,7 +20,7 @@ import {
   Ungroup,
   Wrench,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { libraryPatchBaseName, libraryPatchExtension } from "../../shared/library-patch-extensions";
 import {
   PATCH_TOOLS,
@@ -55,6 +55,7 @@ import {
   workspaceItemReference,
 } from "../workspace/model";
 import type { SelectionModifiers } from "../workspace/useItemSelection";
+import { computeVirtualWindow, type VirtualWindow } from "../workspace/virtual-window";
 import { ContextMenu, type ContextMenuAction } from "./ContextMenu";
 
 /** 星云搜索框的 6 颗粒子落点（--x / --y 乘数，见 toolbar.css 的 nebula-float）。
@@ -267,8 +268,6 @@ type ContextMenuState = {
 const CARD_SCALE_MIN = 80;
 const CARD_SCALE_MAX = 140;
 const CARD_SCALE_STEP = 5;
-const INITIAL_RENDER_LIMIT = 240;
-const RENDER_BATCH = 240;
 // 框选起步的死区：指针抖几像素不该算拖拽。越不过死区就不捕获指针，卡片左上角预览
 // 按钮的双击才有机会落地——一旦捕获，pointerup/click/dblclick 全被改派到工作区根节点。
 const SELECTION_DRAG_SLOP = 3;
@@ -278,7 +277,7 @@ export function ItemWorkspace(props: ItemWorkspaceProps): React.JSX.Element {
   const [selectionBoxActive, setSelectionBoxActive] = useState(false);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [groupDropTargetPath, setGroupDropTargetPath] = useState<string | null>(null);
-  const [renderLimit, setRenderLimit] = useState(INITIAL_RENDER_LIMIT);
+  const [virtualWindow, setVirtualWindow] = useState<VirtualWindow | null>(null);
   const [renameState, setRenameState] = useState<{
     readonly item: WorkspaceItem;
     readonly value: string;
@@ -291,7 +290,9 @@ export function ItemWorkspace(props: ItemWorkspaceProps): React.JSX.Element {
   const cardRectsRef = useRef<readonly { readonly path: string; readonly rect: DOMRect }[]>([]);
   const pendingBoxPathsRef = useRef<readonly string[]>([]);
   const selectionFrameRef = useRef<number | null>(null);
-  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+  const workspaceRef = useRef<HTMLElement | null>(null);
+  const gridRef = useRef<HTMLElement | null>(null);
+  const virtualFrameRef = useRef<number | null>(null);
   const renamePath = renameState === null ? undefined : workspaceItemKey(renameState.item);
   const cardScaleEnabled = props.viewMode === "grid";
   const effectiveCardScale = cardScaleEnabled ? cardScale : CARD_SCALE_MAX;
@@ -302,8 +303,10 @@ export function ItemWorkspace(props: ItemWorkspaceProps): React.JSX.Element {
         ? "large"
         : "medium"
     : "large";
-  const displayedItems = props.visibleItems.slice(0, renderLimit);
-  const visibleCount = props.visibleItems.length;
+  const displayedItems = props.visibleItems.slice(
+    virtualWindow?.startIndex ?? 0,
+    virtualWindow?.endIndex ?? 0,
+  );
 
   const updateCardScale = (value: number): void => {
     if (!cardScaleEnabled) return;
@@ -318,25 +321,78 @@ export function ItemWorkspace(props: ItemWorkspaceProps): React.JSX.Element {
     renameInputRef.current?.select();
   }, [renamePath]);
 
-  useEffect(() => {
-    if (visibleCount >= 0) setRenderLimit(INITIAL_RENDER_LIMIT);
-  }, [visibleCount]);
+  const measureVirtualWindow = useCallback(() => {
+    const workspace = workspaceRef.current;
+    const grid = gridRef.current;
+    if (workspace === null || grid === null) return;
+    const styles = getComputedStyle(grid);
+    let columns = 1;
+    let rowHeight = 0;
+    if (props.viewMode === "grid") {
+      const tracks = styles.gridTemplateColumns.split(/\s+/u).filter(Boolean);
+      columns = Math.max(1, tracks.length);
+      const trackWidth = Number.parseFloat(tracks[0] ?? "") || grid.clientWidth;
+      rowHeight = Math.max(1, trackWidth * 0.75);
+    } else {
+      rowHeight =
+        Number.parseFloat(styles.getPropertyValue("--item-list-card-height")) ||
+        Math.round(54 * (cardScale / 100));
+    }
+    const gap = Number.parseFloat(styles.rowGap) || 0;
+    const workspaceRect = workspace.getBoundingClientRect();
+    const gridRect = grid.getBoundingClientRect();
+    const gridTop =
+      gridRect.top -
+      workspaceRect.top +
+      workspace.scrollTop +
+      (Number.parseFloat(styles.paddingTop) || 0);
+    const next = computeVirtualWindow({
+      columns,
+      gap,
+      gridTop,
+      itemCount: props.visibleItems.length,
+      rowHeight,
+      scrollTop: workspace.scrollTop,
+      viewportHeight: workspace.clientHeight,
+    });
+    setVirtualWindow((current) =>
+      current !== null &&
+      current.startIndex === next.startIndex &&
+      current.endIndex === next.endIndex &&
+      current.topPadding === next.topPadding &&
+      current.bottomPadding === next.bottomPadding
+        ? current
+        : next,
+    );
+  }, [props.viewMode, props.visibleItems.length, cardScale]);
+
+  useLayoutEffect(() => {
+    measureVirtualWindow();
+  }, [measureVirtualWindow]);
 
   useEffect(() => {
-    if (renderLimit >= props.visibleItems.length) return;
-    const node = loadMoreRef.current;
-    if (node === null || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setRenderLimit((current) => Math.min(current + RENDER_BATCH, props.visibleItems.length));
-        }
-      },
-      { rootMargin: "600px" },
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [props.visibleItems.length, renderLimit]);
+    const workspace = workspaceRef.current;
+    if (workspace === null) return;
+    const schedule = (): void => {
+      if (virtualFrameRef.current !== null) return;
+      virtualFrameRef.current = window.requestAnimationFrame(() => {
+        virtualFrameRef.current = null;
+        measureVirtualWindow();
+      });
+    };
+    workspace.addEventListener("scroll", schedule, { passive: true });
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
+    observer?.observe(workspace);
+    if (gridRef.current !== null) observer?.observe(gridRef.current);
+    return () => {
+      workspace.removeEventListener("scroll", schedule);
+      observer?.disconnect();
+      if (virtualFrameRef.current !== null) {
+        window.cancelAnimationFrame(virtualFrameRef.current);
+        virtualFrameRef.current = null;
+      }
+    };
+  }, [measureVirtualWindow]);
 
   useEffect(
     () => () => {
@@ -626,6 +682,7 @@ export function ItemWorkspace(props: ItemWorkspaceProps): React.JSX.Element {
 
   return (
     <main
+      ref={workspaceRef}
       className="patch-workspace"
       aria-label="补丁工作区"
       onPointerDown={(event) => {
@@ -858,298 +915,309 @@ export function ItemWorkspace(props: ItemWorkspaceProps): React.JSX.Element {
           </div>
         </section>
       ) : (
-        <section
-          className={props.viewMode === "grid" ? "item-grid" : "item-list"}
-          aria-label="补丁项目"
-          data-card-size={cardSize}
-          style={
-            {
-              "--item-card-min-width": `${Math.round(212 * (effectiveCardScale / 100))}px`,
-              "--item-list-card-height": `${Math.round(54 * (effectiveCardScale / 100))}px`,
-              "--item-list-thumb-size": `${Math.round(54 * (effectiveCardScale / 100) - 8)}px`,
-              "--item-list-thumb-icon-size": `${Math.round(28 * (effectiveCardScale / 100))}px`,
-              "--item-list-name-padding": `${Math.round(54 * (effectiveCardScale / 100) + 4)}px`,
-            } as React.CSSProperties
-          }
+        <div
+          className="item-virtual-window"
+          style={{
+            paddingBottom: virtualWindow?.bottomPadding ?? 0,
+            paddingTop: virtualWindow?.topPadding ?? 0,
+          }}
         >
-          {displayedItems.map((item) => {
-            const itemKey = workspaceItemKey(item);
-            const selected = props.selectedPaths.has(itemKey);
-            const location = itemLocation(item, props.categoryPath);
-            const groupDropTarget = groupDropTargetPath === itemKey;
-            const previewUrl = previewThumbUrl(item.previewUrl);
-            return (
-              <div
-                className="item-card-shell"
-                data-renaming={
-                  renameState !== null && workspaceItemKey(renameState.item) === itemKey
-                }
-                key={itemKey}
-              >
-                <button
-                  aria-label={
-                    location === null ? item.name : `${item.name} - ${itemCategoryPath(item)}`
+          <section
+            ref={gridRef}
+            className={props.viewMode === "grid" ? "item-grid" : "item-list"}
+            aria-label="补丁项目"
+            data-card-size={cardSize}
+            style={
+              {
+                "--item-card-min-width": `${Math.round(212 * (effectiveCardScale / 100))}px`,
+                "--item-list-card-height": `${Math.round(54 * (effectiveCardScale / 100))}px`,
+                "--item-list-thumb-size": `${Math.round(54 * (effectiveCardScale / 100) - 8)}px`,
+                "--item-list-thumb-icon-size": `${Math.round(28 * (effectiveCardScale / 100))}px`,
+                "--item-list-name-padding": `${Math.round(54 * (effectiveCardScale / 100) + 4)}px`,
+              } as React.CSSProperties
+            }
+          >
+            {displayedItems.map((item) => {
+              const itemKey = workspaceItemKey(item);
+              const selected = props.selectedPaths.has(itemKey);
+              const location = itemLocation(item, props.categoryPath);
+              const groupDropTarget = groupDropTargetPath === itemKey;
+              const previewUrl = previewThumbUrl(item.previewUrl);
+              return (
+                <div
+                  className="item-card-shell"
+                  data-renaming={
+                    renameState !== null && workspaceItemKey(renameState.item) === itemKey
                   }
-                  aria-pressed={selected}
-                  className="item-card"
-                  data-enabled={item.enabled}
-                  data-item-drop-target={groupDropTarget ? "true" : undefined}
-                  data-item-path={itemKey}
-                  data-kind={item.kind}
-                  draggable
-                  onDragStart={(event) => {
-                    const draggedItems = selected ? props.selectedItems : [item];
-                    if (!selected) {
-                      props.onSelect(itemKey, { range: false, toggle: false });
+                  key={itemKey}
+                >
+                  <button
+                    aria-label={
+                      location === null ? item.name : `${item.name} - ${itemCategoryPath(item)}`
                     }
-                    const dragPreview =
-                      event.currentTarget.parentElement?.querySelector<HTMLElement>(
-                        ".item-drag-preview",
-                      );
-                    if (
-                      dragPreview !== null &&
-                      dragPreview !== undefined &&
-                      typeof event.dataTransfer.setDragImage === "function"
-                    ) {
-                      event.dataTransfer.setDragImage(dragPreview, 22, 22);
-                    }
-                    const draggedReferences = draggedItems.map(workspaceItemReference);
-                    const patchRelativePaths = draggedReferences.flatMap((reference) =>
-                      reference.kind === "patch" ? [reference.relativePath] : [],
-                    );
-                    if (patchRelativePaths.length > 0) {
-                      // 带补丁的拖拽走系统原生文件拖拽：可拖到桌面/聊天窗口，也可落回应用内移动。
-                      event.preventDefault();
-                      beginNativeWorkspaceDrag(draggedReferences);
-                      void props.onStartPatchDrag(patchRelativePaths).finally(() => {
-                        scheduleEndNativeWorkspaceDrag();
-                      });
-                      return;
-                    }
-                    // 纯组卡片没有对应文件，继续用 HTML5 拖拽完成应用内移动。
-                    event.dataTransfer.effectAllowed = "move";
-                    event.dataTransfer.setData(
-                      LIBRARY_ITEMS_DRAG_TYPE,
-                      encodeWorkspaceItemDrag(draggedReferences),
-                    );
-                  }}
-                  onDragEnter={(event) => {
-                    if (
-                      item.kind !== "group" ||
-                      props.readOnly ||
-                      props.operationBusy ||
-                      !isWorkspaceItemsDrag(event.dataTransfer)
-                    ) {
-                      return;
-                    }
-                    event.preventDefault();
-                    event.dataTransfer.dropEffect = workspaceItemDropEffect(event.dataTransfer);
-                    setGroupDropTargetPath(itemKey);
-                  }}
-                  onDragLeave={(event) => {
-                    if (
-                      event.relatedTarget instanceof Node &&
-                      event.currentTarget.contains(event.relatedTarget)
-                    ) {
-                      return;
-                    }
-                    setGroupDropTargetPath((current) => (current === itemKey ? null : current));
-                  }}
-                  onDragOver={(event) => {
-                    if (
-                      item.kind !== "group" ||
-                      props.readOnly ||
-                      props.operationBusy ||
-                      !isWorkspaceItemsDrag(event.dataTransfer)
-                    ) {
-                      return;
-                    }
-                    event.preventDefault();
-                    event.dataTransfer.dropEffect = workspaceItemDropEffect(event.dataTransfer);
-                    setGroupDropTargetPath(itemKey);
-                  }}
-                  onDrop={(event) => {
-                    if (item.kind !== "group") return;
-                    event.preventDefault();
-                    event.stopPropagation();
-                    setGroupDropTargetPath(null);
-                    if (props.readOnly || props.operationBusy) return;
-                    const patches = readWorkspaceItemDrag(event.dataTransfer).filter(
-                      (draggedItem) => draggedItem.kind === "patch",
-                    );
-                    endNativeWorkspaceDrag();
-                    if (patches.length > 0) props.onAddGroupMembers(item.id, patches);
-                  }}
-                  onClick={(event) =>
-                    props.onSelect(itemKey, {
-                      range: event.shiftKey,
-                      toggle: event.ctrlKey || event.metaKey,
-                    })
-                  }
-                  onDoubleClick={(event) => {
-                    // 组卡片双击任意位置都进入组（含预览区）；改预览图只走右键菜单。
-                    if (item.kind === "group") {
-                      props.onEnterGroup(item);
-                      return;
-                    }
-                    if (event.target instanceof Element && event.target.closest(".item-preview")) {
-                      props.onSelectPreview(item);
-                    }
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.target !== event.currentTarget) {
-                      return;
-                    }
-                    if (event.key === "F2" && !props.readOnly && !props.operationBusy) {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      beginRename(item);
-                      return;
-                    }
-                    if (event.key === "Delete" && !props.readOnly && !props.operationBusy) {
-                      event.preventDefault();
-                      event.stopPropagation();
+                    aria-pressed={selected}
+                    className="item-card"
+                    data-enabled={item.enabled}
+                    data-item-drop-target={groupDropTarget ? "true" : undefined}
+                    data-item-path={itemKey}
+                    data-kind={item.kind}
+                    draggable
+                    onDragStart={(event) => {
+                      const draggedItems = selected ? props.selectedItems : [item];
                       if (!selected) {
                         props.onSelect(itemKey, { range: false, toggle: false });
                       }
-                      props.onRecycle();
-                      return;
-                    }
-                    if (event.key === "Enter" || event.key === " ") {
-                      event.preventDefault();
-                      props.onSelect(itemKey, { range: false, toggle: false });
-                    }
-                  }}
-                  onContextMenu={(event) => {
-                    event.preventDefault();
-                    if (props.readOnly) return;
-                    if (!selected) {
-                      props.onSelect(itemKey, { range: false, toggle: false });
-                    }
-                    setContextMenu({
-                      item,
-                      selectedItems: selected ? props.selectedItems : [item],
-                      x: event.clientX,
-                      y: event.clientY,
-                    });
-                  }}
-                  type="button"
-                >
-                  <span
-                    className={`item-preview ${previewUrl === null ? "item-preview-empty" : ""}`}
-                  >
-                    {previewUrl === null ? (
-                      item.kind === "group" ? (
-                        <Box size={30} />
-                      ) : (
-                        <PackageOpen size={30} />
-                      )
-                    ) : (
-                      <img
-                        alt={`${item.name} 预览`}
-                        className="item-preview-image"
-                        decoding="async"
-                        loading="lazy"
-                        src={previewUrl}
-                      />
-                    )}
-                  </span>
-                  <span className="item-card-body">
-                    <span className="item-name-cell">
-                      {/* track 是标题滚动层：卡片里名字装不下时由它在悬停时
-                          向左平移，列表视图用 display: contents 让它不产生盒子。 */}
-                      <span className="item-title">
-                        <span className="item-title-track">{item.name}</span>
-                      </span>
-                      {location === null ? null : <span className="item-location">{location}</span>}
-                    </span>
-                    {item.kind === "patch" ? null : (
-                      <span className="item-type">{itemType(item)}</span>
-                    )}
-                    <span className="item-meta">{itemDescription(item)}</span>
-                    <span className="item-date">{itemDate(item)}</span>
-                  </span>
-                </button>
-                <span aria-hidden="true" className="item-drag-preview">
-                  {item.kind === "group" ? <Box size={22} /> : <PackageOpen size={22} />}
-                  {selected && props.selectedItems.length > 1 ? (
-                    <span className="item-drag-preview-count">{props.selectedItems.length}</span>
-                  ) : null}
-                </span>
-                <HoverPreview
-                  item={item}
-                  onEnterGroup={props.onEnterGroup}
-                  onSelectPreview={props.onSelectPreview}
-                  previewUrl={previewUrl}
-                />
-                {renameState !== null && workspaceItemKey(renameState.item) === itemKey ? (
-                  <input
-                    ref={renameInputRef}
-                    aria-label={`重命名 ${item.name}`}
-                    className="item-title-edit"
-                    disabled={renameState.submitting}
-                    onBlur={() => void commitRename()}
-                    onChange={(event) => {
-                      const value = event.currentTarget.value;
-                      setRenameState((current) =>
-                        current === null ? null : { ...current, value },
-                      );
-                    }}
-                    onClick={(event) => event.stopPropagation()}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        void commitRename();
-                      } else if (event.key === "Escape") {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        cancelRename();
+                      const dragPreview =
+                        event.currentTarget.parentElement?.querySelector<HTMLElement>(
+                          ".item-drag-preview",
+                        );
+                      if (
+                        dragPreview !== null &&
+                        dragPreview !== undefined &&
+                        typeof event.dataTransfer.setDragImage === "function"
+                      ) {
+                        event.dataTransfer.setDragImage(dragPreview, 22, 22);
                       }
-                    }}
-                    value={renameState.value}
-                  />
-                ) : null}
-                <label
-                  className="switch"
-                  title={item.enabled ? "\u505c\u7528\u8865\u4e01" : "\u542f\u7528\u8865\u4e01"}
-                >
-                  <input
-                    aria-label={`${item.enabled ? "\u505c\u7528" : "\u542f\u7528"} ${item.name}`}
-                    checked={item.enabled}
-                    disabled={
-                      props.readOnly || props.busyItemKeys.has(itemKey) || props.operationBusy
-                    }
-                    onChange={(event) => {
-                      const enabled = event.currentTarget.checked;
-                      // 多选时开关作用于整个选区，与 Windows 里批量勾选一致；
-                      // 未选中或只选一张时仍是单卡片行为。
-                      if (selected && props.selectedItems.length > 1) {
-                        props.onSetItemsEnabled(props.selectedItems, enabled);
+                      const draggedReferences = draggedItems.map(workspaceItemReference);
+                      const patchRelativePaths = draggedReferences.flatMap((reference) =>
+                        reference.kind === "patch" ? [reference.relativePath] : [],
+                      );
+                      if (patchRelativePaths.length > 0) {
+                        // 带补丁的拖拽走系统原生文件拖拽：可拖到桌面/聊天窗口，也可落回应用内移动。
+                        event.preventDefault();
+                        beginNativeWorkspaceDrag(draggedReferences);
+                        void props.onStartPatchDrag(patchRelativePaths).finally(() => {
+                          scheduleEndNativeWorkspaceDrag();
+                        });
                         return;
                       }
-                      props.onSetItemEnabled(item, enabled);
+                      // 纯组卡片没有对应文件，继续用 HTML5 拖拽完成应用内移动。
+                      event.dataTransfer.effectAllowed = "move";
+                      event.dataTransfer.setData(
+                        LIBRARY_ITEMS_DRAG_TYPE,
+                        encodeWorkspaceItemDrag(draggedReferences),
+                      );
                     }}
-                    onClick={(event) => {
-                      // 阻止冒泡，否则点击开关会先把选区收窄成这一张卡片。
+                    onDragEnter={(event) => {
+                      if (
+                        item.kind !== "group" ||
+                        props.readOnly ||
+                        props.operationBusy ||
+                        !isWorkspaceItemsDrag(event.dataTransfer)
+                      ) {
+                        return;
+                      }
+                      event.preventDefault();
+                      event.dataTransfer.dropEffect = workspaceItemDropEffect(event.dataTransfer);
+                      setGroupDropTargetPath(itemKey);
+                    }}
+                    onDragLeave={(event) => {
+                      if (
+                        event.relatedTarget instanceof Node &&
+                        event.currentTarget.contains(event.relatedTarget)
+                      ) {
+                        return;
+                      }
+                      setGroupDropTargetPath((current) => (current === itemKey ? null : current));
+                    }}
+                    onDragOver={(event) => {
+                      if (
+                        item.kind !== "group" ||
+                        props.readOnly ||
+                        props.operationBusy ||
+                        !isWorkspaceItemsDrag(event.dataTransfer)
+                      ) {
+                        return;
+                      }
+                      event.preventDefault();
+                      event.dataTransfer.dropEffect = workspaceItemDropEffect(event.dataTransfer);
+                      setGroupDropTargetPath(itemKey);
+                    }}
+                    onDrop={(event) => {
+                      if (item.kind !== "group") return;
+                      event.preventDefault();
                       event.stopPropagation();
+                      setGroupDropTargetPath(null);
+                      if (props.readOnly || props.operationBusy) return;
+                      const patches = readWorkspaceItemDrag(event.dataTransfer).filter(
+                        (draggedItem) => draggedItem.kind === "patch",
+                      );
+                      endNativeWorkspaceDrag();
+                      if (patches.length > 0) props.onAddGroupMembers(item.id, patches);
                     }}
-                    onDoubleClick={(event) => event.stopPropagation()}
-                    onPointerDown={(event) => event.stopPropagation()}
-                    type="checkbox"
+                    onClick={(event) =>
+                      props.onSelect(itemKey, {
+                        range: event.shiftKey,
+                        toggle: event.ctrlKey || event.metaKey,
+                      })
+                    }
+                    onDoubleClick={(event) => {
+                      // 组卡片双击任意位置都进入组（含预览区）；改预览图只走右键菜单。
+                      if (item.kind === "group") {
+                        props.onEnterGroup(item);
+                        return;
+                      }
+                      if (
+                        event.target instanceof Element &&
+                        event.target.closest(".item-preview")
+                      ) {
+                        props.onSelectPreview(item);
+                      }
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.target !== event.currentTarget) {
+                        return;
+                      }
+                      if (event.key === "F2" && !props.readOnly && !props.operationBusy) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        beginRename(item);
+                        return;
+                      }
+                      if (event.key === "Delete" && !props.readOnly && !props.operationBusy) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        if (!selected) {
+                          props.onSelect(itemKey, { range: false, toggle: false });
+                        }
+                        props.onRecycle();
+                        return;
+                      }
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        props.onSelect(itemKey, { range: false, toggle: false });
+                      }
+                    }}
+                    onContextMenu={(event) => {
+                      event.preventDefault();
+                      if (props.readOnly) return;
+                      if (!selected) {
+                        props.onSelect(itemKey, { range: false, toggle: false });
+                      }
+                      setContextMenu({
+                        item,
+                        selectedItems: selected ? props.selectedItems : [item],
+                        x: event.clientX,
+                        y: event.clientY,
+                      });
+                    }}
+                    type="button"
+                  >
+                    <span
+                      className={`item-preview ${previewUrl === null ? "item-preview-empty" : ""}`}
+                    >
+                      {previewUrl === null ? (
+                        item.kind === "group" ? (
+                          <Box size={30} />
+                        ) : (
+                          <PackageOpen size={30} />
+                        )
+                      ) : (
+                        <img
+                          alt={`${item.name} 预览`}
+                          className="item-preview-image"
+                          decoding="async"
+                          loading="lazy"
+                          src={previewUrl}
+                        />
+                      )}
+                    </span>
+                    <span className="item-card-body">
+                      <span className="item-name-cell">
+                        {/* track 是标题滚动层：卡片里名字装不下时由它在悬停时
+                          向左平移，列表视图用 display: contents 让它不产生盒子。 */}
+                        <span className="item-title">
+                          <span className="item-title-track">{item.name}</span>
+                        </span>
+                        {location === null ? null : (
+                          <span className="item-location">{location}</span>
+                        )}
+                      </span>
+                      {item.kind === "patch" ? null : (
+                        <span className="item-type">{itemType(item)}</span>
+                      )}
+                      <span className="item-meta">{itemDescription(item)}</span>
+                      <span className="item-date">{itemDate(item)}</span>
+                    </span>
+                  </button>
+                  <span aria-hidden="true" className="item-drag-preview">
+                    {item.kind === "group" ? <Box size={22} /> : <PackageOpen size={22} />}
+                    {selected && props.selectedItems.length > 1 ? (
+                      <span className="item-drag-preview-count">{props.selectedItems.length}</span>
+                    ) : null}
+                  </span>
+                  <HoverPreview
+                    item={item}
+                    onEnterGroup={props.onEnterGroup}
+                    onSelectPreview={props.onSelectPreview}
+                    previewUrl={previewUrl}
                   />
-                  <span className="slider" />
-                </label>
-              </div>
-            );
-          })}
-          {renderLimit < props.visibleItems.length ? (
-            <div aria-hidden="true" className="item-load-more" ref={loadMoreRef} />
-          ) : null}
-          {selectionBoxActive ? (
-            <span className="selection-box" ref={selectionBoxElementRef} />
-          ) : null}
-        </section>
+                  {renameState !== null && workspaceItemKey(renameState.item) === itemKey ? (
+                    <input
+                      ref={renameInputRef}
+                      aria-label={`重命名 ${item.name}`}
+                      className="item-title-edit"
+                      disabled={renameState.submitting}
+                      onBlur={() => void commitRename()}
+                      onChange={(event) => {
+                        const value = event.currentTarget.value;
+                        setRenameState((current) =>
+                          current === null ? null : { ...current, value },
+                        );
+                      }}
+                      onClick={(event) => event.stopPropagation()}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          void commitRename();
+                        } else if (event.key === "Escape") {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          cancelRename();
+                        }
+                      }}
+                      value={renameState.value}
+                    />
+                  ) : null}
+                  <label
+                    className="switch"
+                    title={item.enabled ? "\u505c\u7528\u8865\u4e01" : "\u542f\u7528\u8865\u4e01"}
+                  >
+                    <input
+                      aria-label={`${item.enabled ? "\u505c\u7528" : "\u542f\u7528"} ${item.name}`}
+                      checked={item.enabled}
+                      disabled={
+                        props.readOnly || props.busyItemKeys.has(itemKey) || props.operationBusy
+                      }
+                      onChange={(event) => {
+                        const enabled = event.currentTarget.checked;
+                        // 多选时开关作用于整个选区，与 Windows 里批量勾选一致；
+                        // 未选中或只选一张时仍是单卡片行为。
+                        if (selected && props.selectedItems.length > 1) {
+                          props.onSetItemsEnabled(props.selectedItems, enabled);
+                          return;
+                        }
+                        props.onSetItemEnabled(item, enabled);
+                      }}
+                      onClick={(event) => {
+                        // 阻止冒泡，否则点击开关会先把选区收窄成这一张卡片。
+                        event.stopPropagation();
+                      }}
+                      onDoubleClick={(event) => event.stopPropagation()}
+                      onPointerDown={(event) => event.stopPropagation()}
+                      type="checkbox"
+                    />
+                    <span className="slider" />
+                  </label>
+                </div>
+              );
+            })}
+            {selectionBoxActive ? (
+              <span className="selection-box" ref={selectionBoxElementRef} />
+            ) : null}
+          </section>
+        </div>
       )}
       {contextMenu === null ? null : (
         <ContextMenu
