@@ -162,6 +162,70 @@ function hoverVideoUrl(item: WorkspaceItem): string | null {
   return item.videoPreviewUrl ?? null;
 }
 
+function HoverPreview({
+  item,
+  previewUrl,
+  onEnterGroup,
+  onSelectPreview,
+}: {
+  readonly item: WorkspaceItem;
+  readonly previewUrl: string | null;
+  readonly onEnterGroup: (item: WorkspaceItem) => void;
+  readonly onSelectPreview: (item: WorkspaceItem) => void;
+}): React.JSX.Element {
+  const [hovered, setHovered] = useState(false);
+  const videoUrl = hoverVideoUrl(item);
+  return (
+    <span
+      aria-hidden="true"
+      className="item-preview-hover-zone"
+      onDoubleClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (item.kind === "group") {
+          onEnterGroup(item);
+          return;
+        }
+        onSelectPreview(item);
+      }}
+      onMouseEnter={(event) => {
+        setHovered(true);
+        const video = event.currentTarget.querySelector("video");
+        if (video !== null) void video.play().catch(() => {});
+      }}
+      onMouseLeave={(event) => {
+        setHovered(false);
+        const video = event.currentTarget.querySelector("video");
+        if (video !== null) {
+          video.pause();
+          video.currentTime = 0;
+        }
+      }}
+    >
+      <span className="item-preview-hover-dot" />
+      {videoUrl !== null ? (
+        // 视频预览优先于静态图片：卡片左上角悬停时直接播放。
+        <video
+          className="item-preview-hover-video"
+          loop
+          muted
+          playsInline
+          preload="none"
+          src={videoUrl}
+        />
+      ) : previewUrl === null || !hovered ? null : (
+        <img
+          alt=""
+          className="item-preview-hover-image"
+          decoding="async"
+          loading="lazy"
+          src={previewUrl}
+        />
+      )}
+    </span>
+  );
+}
+
 function intersects(box: SelectionBox, element: DOMRect): boolean {
   const left = Math.min(box.startX, box.currentX);
   const right = Math.max(box.startX, box.currentX);
@@ -1000,51 +1064,12 @@ export function ItemWorkspace(props: ItemWorkspaceProps): React.JSX.Element {
                     <span className="item-drag-preview-count">{props.selectedItems.length}</span>
                   ) : null}
                 </span>
-                <span
-                  aria-hidden="true"
-                  className="item-preview-hover-zone"
-                  onDoubleClick={(event) => {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    if (item.kind === "group") {
-                      props.onEnterGroup(item);
-                      return;
-                    }
-                    props.onSelectPreview(item);
-                  }}
-                  onMouseEnter={(event) => {
-                    const video = event.currentTarget.querySelector("video");
-                    if (video !== null) void video.play().catch(() => {});
-                  }}
-                  onMouseLeave={(event) => {
-                    const video = event.currentTarget.querySelector("video");
-                    if (video !== null) {
-                      video.pause();
-                      video.currentTime = 0;
-                    }
-                  }}
-                >
-                  <span className="item-preview-hover-dot" />
-                  {hoverVideoUrl(item) !== null ? (
-                    // 视频预览优先于静态图片：卡片左上角悬停时直接播放。
-                    <video
-                      className="item-preview-hover-video"
-                      loop
-                      muted
-                      playsInline
-                      preload="none"
-                      src={hoverVideoUrl(item) ?? undefined}
-                    />
-                  ) : previewUrl === null ? null : (
-                    <img
-                      alt=""
-                      className="item-preview-hover-image"
-                      decoding="async"
-                      loading="lazy"
-                      src={previewUrl}
-                    />
-                  )}
-                </span>
+                <HoverPreview
+                  item={item}
+                  onEnterGroup={props.onEnterGroup}
+                  onSelectPreview={props.onSelectPreview}
+                  previewUrl={previewUrl}
+                />
                 {renameState !== null && workspaceItemKey(renameState.item) === itemKey ? (
                   <input
                     ref={renameInputRef}
