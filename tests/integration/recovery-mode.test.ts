@@ -45,6 +45,7 @@ describe("read-only recovery mode", () => {
     expect(recoveryBlocksChannel(IPC_CHANNELS.closeWindow)).toBe(false);
     expect(recoveryBlocksChannel(IPC_CHANNELS.minimizeWindow)).toBe(false);
     expect(recoveryBlocksChannel(IPC_CHANNELS.scan)).toBe(false);
+    expect(recoveryBlocksChannel(IPC_CHANNELS.getBootstrap)).toBe(false);
     expect(recoveryBlocksChannel(IPC_CHANNELS.recycleItem)).toBe(true);
     expect(recoveryBlocksChannel(IPC_CHANNELS.updateAppearance)).toBe(true);
   });

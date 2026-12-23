@@ -21,7 +21,7 @@ describe("appearance settings", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "设置" }));
 
-    const settingsDialog = screen.getByRole("dialog", { name: "设置" });
+    const settingsDialog = await screen.findByRole("dialog", { name: "设置" });
     expect(within(settingsDialog).getByRole("tab", { name: "常规设置" })).toHaveAttribute(
       "aria-selected",
       "true",
@@ -56,7 +56,7 @@ describe("appearance settings", () => {
     fireEvent.click(screen.getByRole("button", { name: "关闭对话框" }));
     fireEvent.click(screen.getByRole("button", { name: "调整外观" }));
 
-    const appearanceDialog = screen.getByRole("dialog", { name: "调整外观" });
+    const appearanceDialog = await screen.findByRole("dialog", { name: "调整外观" });
     expect(within(appearanceDialog).getAllByRole("slider")).toHaveLength(8);
     expect(
       within(appearanceDialog).getAllByRole("button", { name: /^选择壁纸 \d$/u }),
@@ -120,7 +120,7 @@ describe("appearance settings", () => {
     fireEvent.click(await screen.findByRole("button", { name: "设置" }));
     fireEvent.click(screen.getByRole("tab", { name: "关于软件" }));
 
-    const settingsDialog = screen.getByRole("dialog", { name: "设置" });
+    const settingsDialog = await screen.findByRole("dialog", { name: "设置" });
     fireEvent.click(within(settingsDialog).getByRole("button", { name: "检查更新" }));
 
     expect(
@@ -161,7 +161,7 @@ describe("appearance settings", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "设置" }));
     fireEvent.click(screen.getByRole("tab", { name: "关于软件" }));
-    const settingsDialog = screen.getByRole("dialog", { name: "设置" });
+    const settingsDialog = await screen.findByRole("dialog", { name: "设置" });
     fireEvent.click(within(settingsDialog).getByRole("button", { name: "检查更新" }));
 
     const notesBox = settingsDialog.querySelector<HTMLElement>(".settings-changelog-box");
@@ -198,7 +198,7 @@ describe("appearance settings", () => {
     fireEvent.click(await screen.findByRole("button", { name: "设置" }));
     fireEvent.click(screen.getByRole("tab", { name: "关于软件" }));
 
-    const settingsDialog = screen.getByRole("dialog", { name: "设置" });
+    const settingsDialog = await screen.findByRole("dialog", { name: "设置" });
     fireEvent.click(within(settingsDialog).getByRole("button", { name: "检查更新" }));
 
     await waitFor(() => expect(screen.queryByRole("status")).not.toBeInTheDocument());
@@ -222,7 +222,7 @@ describe("appearance settings", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "设置" }));
     fireEvent.click(screen.getByRole("tab", { name: "关于软件" }));
-    const settingsDialog = screen.getByRole("dialog", { name: "设置" });
+    const settingsDialog = await screen.findByRole("dialog", { name: "设置" });
 
     vi.useFakeTimers();
     try {
@@ -259,7 +259,7 @@ describe("appearance settings", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "设置" }));
     fireEvent.click(screen.getByRole("tab", { name: "关于软件" }));
-    const settingsDialog = screen.getByRole("dialog", { name: "设置" });
+    const settingsDialog = await screen.findByRole("dialog", { name: "设置" });
 
     vi.useFakeTimers();
     try {
@@ -316,14 +316,14 @@ describe("appearance settings", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "调整外观" }));
 
-    const appearanceDialog = screen.getByRole("dialog", { name: "调整外观" });
+    const appearanceDialog = await screen.findByRole("dialog", { name: "调整外观" });
     // 外观对话框不提供关闭按钮，只靠背景点击与 Esc 关闭。
     expect(
       within(appearanceDialog).queryByRole("button", { name: "关闭对话框" }),
     ).not.toBeInTheDocument();
 
     fireEvent.click(appearanceDialog);
-    expect(screen.getByRole("dialog", { name: "调整外观" })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "调整外观" })).toBeInTheDocument();
 
     const backdrop = appearanceDialog.parentElement;
     expect(backdrop).not.toBeNull();
@@ -467,7 +467,7 @@ describe("appearance settings", () => {
       "dnf-asset://wallpaper/7709850.jpg",
     );
     expect(
-      within(screen.getByRole("dialog", { name: "调整外观" })).getAllByTestId(
+      within(await screen.findByRole("dialog", { name: "调整外观" })).getAllByTestId(
         "wallpaper-placeholder",
       ),
     ).toHaveLength(4);
@@ -487,7 +487,7 @@ describe("appearance settings", () => {
     render(<App api={{ ...api, setDynamicWallpaper }} />);
     fireEvent.click(await screen.findByRole("button", { name: "调整外观" }));
 
-    const dialog = screen.getByRole("dialog", { name: "调整外观" });
+    const dialog = await screen.findByRole("dialog", { name: "调整外观" });
     const navButtons = within(dialog)
       .getAllByRole("button")
       .filter((button) => button.className.includes("appearance-nav-button"));
@@ -551,7 +551,7 @@ describe("appearance settings", () => {
     }));
     render(<App api={{ ...api, listDynamicWallpapers }} />);
     fireEvent.click(await screen.findByRole("button", { name: "调整外观" }));
-    const dialog = screen.getByRole("dialog", { name: "调整外观" });
+    const dialog = await screen.findByRole("dialog", { name: "调整外观" });
     fireEvent.click(within(dialog).getByRole("button", { name: "wallpaper" }));
 
     await waitFor(() =>
@@ -580,7 +580,7 @@ describe("appearance settings", () => {
     const update = vi.fn(api.updateAppearance);
     render(<App api={{ ...api, updateAppearance: update }} />);
     fireEvent.click(await screen.findByRole("button", { name: "调整外观" }));
-    const dialog = screen.getByRole("dialog", { name: "调整外观" });
+    const dialog = await screen.findByRole("dialog", { name: "调整外观" });
     expect(document.documentElement.style.getPropertyValue("--dynamic-wallpaper-offset-x")).toBe(
       "0%",
     );
@@ -732,7 +732,7 @@ describe("appearance settings", () => {
     expect(appearanceButton).not.toBeNull();
     await waitFor(() => expect(document.documentElement.dataset["theme"]).toBe("halo"));
     fireEvent.click(appearanceButton as HTMLElement);
-    const appearanceDialog = screen.getByRole("dialog");
+    const appearanceDialog = await screen.findByRole("dialog");
     fireEvent.click(within(appearanceDialog).getByRole("button", { name: "字体外观" }));
 
     const picker = screen.getByTestId("navigation-font-color-picker");
@@ -799,7 +799,7 @@ describe("appearance settings", () => {
     render(<App api={{ ...api, updateAppearance: update }} />);
     fireEvent.click(await screen.findByRole("button", { name: "调整外观" }));
     fireEvent.click(screen.getByRole("button", { name: "外观主题" }));
-    const appearanceDialog = screen.getByRole("dialog", { name: "调整外观" });
+    const appearanceDialog = await screen.findByRole("dialog", { name: "调整外观" });
     const themeCards =
       appearanceDialog.querySelectorAll<HTMLButtonElement>(".appearance-theme-card");
     fireEvent.click(themeCards[2] as HTMLButtonElement);
@@ -826,7 +826,7 @@ describe("appearance settings", () => {
     await waitFor(() => expect(document.documentElement.dataset["theme"]).toBe("halo"));
     fireEvent.click(appearanceButton as HTMLElement);
 
-    const appearanceDialog = screen.getByRole("dialog");
+    const appearanceDialog = await screen.findByRole("dialog");
     const appearanceTabs =
       appearanceDialog.querySelectorAll<HTMLButtonElement>(".appearance-nav-button");
     fireEvent.click(appearanceTabs[0] as HTMLButtonElement);

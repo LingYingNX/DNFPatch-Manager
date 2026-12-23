@@ -99,7 +99,7 @@ describe("wallpaper engine directory binding", () => {
 
     render(<App api={api} />);
     fireEvent.click(await screen.findByRole("button", { name: "调整外观" }));
-    const dialog = screen.getByRole("dialog", { name: "调整外观" });
+    const dialog = await screen.findByRole("dialog", { name: "调整外观" });
     fireEvent.click(within(dialog).getByRole("button", { name: "wallpaper" }));
 
     expect(

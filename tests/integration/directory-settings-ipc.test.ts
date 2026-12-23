@@ -85,6 +85,44 @@ async function createGameRoot(projectRoot: string): Promise<string> {
 }
 
 describe("directory settings IPC", () => {
+  it("returns the startup state snapshot in one bootstrap response", async () => {
+    const paths = await createProject();
+    await registerIpc(createWindow(), paths, false);
+
+    const getBootstrap = electronMocks.handlers.get(IPC_CHANNELS.getBootstrap);
+    if (getBootstrap === undefined) throw new Error("bootstrap handler was not registered");
+    const result = await getBootstrap(undefined);
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        gameDirectory: { ok: true, value: { gameDirectory: null } },
+        patchLibraryDirectory: {
+          ok: true,
+          value: { patchLibraryDirectory: paths.libraryRoot },
+        },
+        wallpaperEngineDirectory: {
+          ok: true,
+          value: { wallpaperEngineDirectory: null },
+        },
+        patchTools: { ok: true, value: { patchTools: { ex: null, es: null, heimao: null } } },
+        appearance: {
+          ok: true,
+          value: {
+            wallpaper: { slots: [null, null, null, null, null], activeSlot: null, dynamic: null },
+          },
+        },
+        categoryStyles: {
+          ok: true,
+          value: { styles: {}, colors: {}, styleColors: {} },
+        },
+        presets: { ok: true, value: [] },
+        recycle: { ok: true, value: { items: [] } },
+        recovery: { ok: true, value: { readOnly: false, files: [] } },
+        windowState: { ok: true, value: { isMaximized: false } },
+      },
+    });
+  });
+
   it("persists a new library directory and preserves appearance settings", async () => {
     const paths = await createProject();
     const nextLibrary = join(paths.dataRoot, "..", "external-library");

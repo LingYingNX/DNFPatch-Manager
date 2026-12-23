@@ -35,6 +35,7 @@ const READ_CHANNELS = new Set<string>([
   IPC_CHANNELS.getAppearance,
   IPC_CHANNELS.getCategoryStyles,
   IPC_CHANNELS.getRecoveryState,
+  IPC_CHANNELS.getBootstrap,
   IPC_CHANNELS.openExternalUrl,
   // 拖出到外部程序只读取库内补丁并复制，不改动状态。
   IPC_CHANNELS.startPatchDrag,

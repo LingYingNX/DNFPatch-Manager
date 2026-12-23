@@ -97,10 +97,18 @@ async function state(
   };
 }
 
+export async function readAppearanceState(
+  binding: AppSettingsBinding,
+  wallpaper: WallpaperService,
+  wallpaperEngine: WallpaperEngineCatalog,
+): Promise<ApiResult<AppearanceResult>> {
+  return state(binding, await wallpaper.read(), wallpaperEngine);
+}
+
 export function registerAppearanceIpc(deps: Dependencies): void {
   ipcMain.removeHandler(IPC_CHANNELS.getAppearance);
   ipcMain.handle(IPC_CHANNELS.getAppearance, async () =>
-    state(deps.binding, await deps.wallpaper.read(), deps.wallpaperEngine),
+    readAppearanceState(deps.binding, deps.wallpaper, deps.wallpaperEngine),
   );
 
   ipcMain.removeHandler(IPC_CHANNELS.updateAppearance);

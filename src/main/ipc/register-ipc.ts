@@ -30,6 +30,7 @@ import type { AppPaths, LibraryRoot } from "../app-paths";
 import { createDesktopRuntime, type DesktopRuntime } from "../desktop-runtime";
 import { apiError, toApiResult } from "./api-result";
 import { registerAppearanceIpc } from "./appearance-ipc";
+import { registerBootstrapIpc } from "./bootstrap-ipc";
 import { pinCurrentSiblingOrder, registerCategoryCommandIpc } from "./category-command-ipc";
 import { registerCategoryExportIpc } from "./category-export-ipc";
 import { registerCategoryStyleIpc } from "./category-style-ipc";
@@ -107,6 +108,8 @@ export async function registerIpc(
     recoveryState,
     recycle,
     videoPreviewScheduler,
+    wallpaper,
+    wallpaperEngine,
   } = runtime;
   const { getInstallService } = binding;
 
@@ -315,6 +318,16 @@ export async function registerIpc(
       return install.ok ? toApiResult(await install.value.disableMany(request.items)) : install;
     }),
   );
+  registerBootstrapIpc({
+    binding,
+    categoryStyle,
+    presetService,
+    recycle,
+    recoveryState,
+    wallpaper,
+    wallpaperEngine,
+    window,
+  });
   registerUpdateIpc(window, isPackaged);
   registerRecoveryMode(recoveryState);
 }

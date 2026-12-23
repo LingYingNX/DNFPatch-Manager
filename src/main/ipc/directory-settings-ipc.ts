@@ -37,9 +37,18 @@ type SettingsState =
   | { readonly ok: false; readonly error: StateStoreError };
 
 export type AppSettingsBinding = {
+  readonly getDirectorySnapshot: () => DirectorySettingsSnapshot;
   readonly getInstallService: () => ApiResult<InstallService>;
   readonly getSettings: () => SettingsState;
   readonly updateSettings: (next: AppSettings) => Promise<ApiResult<AppSettings>>;
+};
+export type DirectorySettingsSnapshot = {
+  readonly gameDirectory: ApiResult<{ readonly gameDirectory: string | null }>;
+  readonly patchLibraryDirectory: ApiResult<{ readonly patchLibraryDirectory: string }>;
+  readonly wallpaperEngineDirectory: ApiResult<{
+    readonly wallpaperEngineDirectory: string | null;
+  }>;
+  readonly patchTools: ApiResult<{ readonly patchTools: PatchToolPaths }>;
 };
 
 export type DirectorySettingsIpcOptions = {
@@ -344,6 +353,12 @@ export async function registerDirectorySettingsIpc({
   });
 
   return {
+    getDirectorySnapshot: () => ({
+      gameDirectory: currentGameDirectory(),
+      patchLibraryDirectory: currentPatchLibraryDirectory(),
+      wallpaperEngineDirectory: currentWallpaperEngineDirectory(),
+      patchTools: currentPatchTools(),
+    }),
     getSettings: () => state,
     async updateSettings(next) {
       return saveSettings(next);

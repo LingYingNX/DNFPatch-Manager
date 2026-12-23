@@ -8,6 +8,7 @@ import {
   WallpaperSlotRequestSchema,
   WallpaperStateDtoSchema,
 } from "../shared/appearance-contracts";
+import { type BootstrapPayload, BootstrapResultSchema } from "../shared/bootstrap-contracts";
 import { APP_NAME, APP_RELEASE_NOTES, APP_VERSION } from "../shared/contracts";
 import {
   AddGroupMembersRequestSchema,
@@ -132,6 +133,7 @@ const AppearanceUpdateResultSchema = apiResultSchema(
   z.object({ appearance: AppearanceSettingsDtoSchema }),
 );
 const DynamicWallpaperListResultSchema = apiResultSchema(DynamicWallpaperListDtoSchema);
+const RecoveryStateResultSchema = apiResultSchema(RecoveryStateDtoSchema);
 
 const bootstrapReady = new Promise<void>((resolve) => {
   ipcRenderer.once(IPC_CHANNELS.bootstrapReady, () => resolve());
@@ -148,6 +150,35 @@ async function invoke<T>(
       ? await ipcRenderer.invoke(channel)
       : await ipcRenderer.invoke(channel, request);
   return responseSchema.parse(response);
+}
+
+const consumedBootstrapFields = new Set<keyof BootstrapPayload>();
+let bootstrapPromise: Promise<BootstrapPayload> | null = null;
+
+function loadBootstrap(): Promise<BootstrapPayload> {
+  bootstrapPromise ??= invoke(IPC_CHANNELS.getBootstrap, BootstrapResultSchema).then((result) => {
+    if (!result.ok) throw new Error(result.error.message);
+    return result.value;
+  });
+  return bootstrapPromise;
+}
+
+/**
+ * 启动时各状态读取共享一次 IPC；字段只在首次调用时从批量结果取，
+ * 之后的刷新仍走原通道，保证修改后的读数不会命中旧缓存。
+ */
+function bootstrapOrInvoke<K extends keyof BootstrapPayload>(
+  field: K,
+  channel: string,
+  responseSchema: z.ZodType<BootstrapPayload[K]>,
+): Promise<BootstrapPayload[K]> {
+  if (consumedBootstrapFields.has(field)) {
+    return invoke(channel, responseSchema);
+  }
+  consumedBootstrapFields.add(field);
+  return loadBootstrap()
+    .then((payload) => payload[field])
+    .catch(() => invoke(channel, responseSchema));
 }
 
 const api = {
@@ -188,7 +219,8 @@ const api = {
       request,
     );
   },
-  getCategoryStyles: () => invoke(IPC_CHANNELS.getCategoryStyles, CategoryStylesResultSchema),
+  getCategoryStyles: () =>
+    bootstrapOrInvoke("categoryStyles", IPC_CHANNELS.getCategoryStyles, CategoryStylesResultSchema),
   setCategoryStyle: (request) => {
     SetCategoryStyleRequestSchema.parse(request);
     return invoke(IPC_CHANNELS.setCategoryStyle, CategoryStylesResultSchema, request);
@@ -253,7 +285,8 @@ const api = {
     EmptyRecycleRequestSchema.parse(request);
     return invoke(IPC_CHANNELS.emptyRecycle, RemovedResultSchema, request);
   },
-  listRecycle: () => invoke(IPC_CHANNELS.listRecycle, RecycleListResultSchema),
+  listRecycle: () =>
+    bootstrapOrInvoke("recycle", IPC_CHANNELS.listRecycle, RecycleListResultSchema),
   enableItem: (request) => {
     InstallRequestSchema.parse(request);
     return invoke(IPC_CHANNELS.enableItem, InstalledResultSchema, request);
@@ -270,7 +303,7 @@ const api = {
     InstallBatchRequestSchema.parse(request);
     return invoke(IPC_CHANNELS.disableItems, RemovedResultSchema, request);
   },
-  listPresets: () => invoke(IPC_CHANNELS.presetsList, PresetListResultSchema),
+  listPresets: () => bootstrapOrInvoke("presets", IPC_CHANNELS.presetsList, PresetListResultSchema),
   createPreset: (request) => {
     CreatePresetRequestSchema.parse(request);
     return invoke(IPC_CHANNELS.presetsCreate, PresetResultSchema, request);
@@ -291,14 +324,19 @@ const api = {
     InstallPresetRequestSchema.parse(request);
     return invoke(IPC_CHANNELS.presetsInstall, PresetInstallResultValueSchema, request);
   },
-  getGameDirectory: () => invoke(IPC_CHANNELS.getGameDirectory, GameDirectoryResultSchema),
+  getGameDirectory: () =>
+    bootstrapOrInvoke("gameDirectory", IPC_CHANNELS.getGameDirectory, GameDirectoryResultSchema),
   selectGameDirectory: () => invoke(IPC_CHANNELS.selectGameDirectory, GameDirectoryResultSchema),
   setGameDirectory: (request) => {
     SetGameDirectoryRequestSchema.parse(request);
     return invoke(IPC_CHANNELS.setGameDirectory, GameDirectoryResultSchema, request);
   },
   getPatchLibraryDirectory: () =>
-    invoke(IPC_CHANNELS.getPatchLibraryDirectory, PatchLibraryDirectoryResultSchema),
+    bootstrapOrInvoke(
+      "patchLibraryDirectory",
+      IPC_CHANNELS.getPatchLibraryDirectory,
+      PatchLibraryDirectoryResultSchema,
+    ),
   selectPatchLibraryDirectory: () =>
     invoke(IPC_CHANNELS.selectPatchLibraryDirectory, PatchLibraryDirectoryResultSchema),
   setPatchLibraryDirectory: (request) => {
@@ -310,7 +348,11 @@ const api = {
     );
   },
   getWallpaperEngineDirectory: () =>
-    invoke(IPC_CHANNELS.getWallpaperEngineDirectory, WallpaperEngineDirectoryResultSchema),
+    bootstrapOrInvoke(
+      "wallpaperEngineDirectory",
+      IPC_CHANNELS.getWallpaperEngineDirectory,
+      WallpaperEngineDirectoryResultSchema,
+    ),
   selectWallpaperEngineDirectory: () =>
     invoke(IPC_CHANNELS.selectWallpaperEngineDirectory, WallpaperEngineDirectoryResultSchema),
   setWallpaperEngineDirectory: (request) => {
@@ -325,7 +367,8 @@ const api = {
     SetPatchToolRequestSchema.parse(request);
     return invoke(IPC_CHANNELS.setPatchTool, PatchToolsResultSchema, request);
   },
-  getPatchTools: () => invoke(IPC_CHANNELS.getPatchTools, PatchToolsResultSchema),
+  getPatchTools: () =>
+    bootstrapOrInvoke("patchTools", IPC_CHANNELS.getPatchTools, PatchToolsResultSchema),
   selectPatchTool: (request) => {
     SelectPatchToolRequestSchema.parse(request);
     return invoke(IPC_CHANNELS.selectPatchTool, PatchToolsResultSchema, request);
@@ -339,7 +382,8 @@ const api = {
     return invoke(IPC_CHANNELS.openExternalUrl, WindowActionResultSchema, request);
   },
   windowControls: {
-    getState: () => invoke(IPC_CHANNELS.getWindowState, WindowStateResultSchema),
+    getState: () =>
+      bootstrapOrInvoke("windowState", IPC_CHANNELS.getWindowState, WindowStateResultSchema),
     minimize: () => invoke(IPC_CHANNELS.minimizeWindow, WindowActionResultSchema),
     toggleMaximize: () => invoke(IPC_CHANNELS.toggleMaximizeWindow, WindowStateResultSchema),
     close: () => invoke(IPC_CHANNELS.closeWindow, WindowActionResultSchema),
@@ -353,13 +397,14 @@ const api = {
     },
   },
   getRecoveryState: () =>
-    invoke(IPC_CHANNELS.getRecoveryState, apiResultSchema(RecoveryStateDtoSchema)),
+    bootstrapOrInvoke("recovery", IPC_CHANNELS.getRecoveryState, RecoveryStateResultSchema),
   getPreviewState: () => invoke(IPC_CHANNELS.getPreviewState, PreviewListResultSchema),
   selectItemPreview: (request) => {
     SelectItemPreviewRequestSchema.parse(request);
     return invoke(IPC_CHANNELS.selectItemPreview, PreviewResultSchema, request);
   },
-  getAppearance: () => invoke(IPC_CHANNELS.getAppearance, AppearanceResultSchema),
+  getAppearance: () =>
+    bootstrapOrInvoke("appearance", IPC_CHANNELS.getAppearance, AppearanceResultSchema),
   updateAppearance: (request) => {
     UpdateAppearanceRequestSchema.parse(request);
     return invoke(IPC_CHANNELS.updateAppearance, AppearanceUpdateResultSchema, request);

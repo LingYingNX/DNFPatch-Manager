@@ -373,6 +373,7 @@ export const IPC_CHANNELS = {
   installUpdate: "update:install",
   updateEvent: "update:event",
   bootstrapReady: "app:bootstrap-ready",
+  getBootstrap: "app:get-bootstrap",
 } as const;
 
 export type DnfApi = {

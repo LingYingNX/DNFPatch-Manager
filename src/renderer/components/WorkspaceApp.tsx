@@ -12,7 +12,6 @@ import { usePresets } from "../workspace/usePresets";
 import { useRecoveryState } from "../workspace/useRecoveryState";
 import { useWorkspace } from "../workspace/useWorkspace";
 import { useWorkspaceOperations } from "../workspace/useWorkspaceOperations";
-import { AppearanceDialog } from "./AppearanceDialog";
 import { type CategoryDialog, CategoryDialogs } from "./CategoryDialogs";
 import { CategorySidebar } from "./CategorySidebar";
 import { DynamicWallpaperLayer } from "./DynamicWallpaperLayer";
@@ -22,9 +21,31 @@ import { type PresetDialog, PresetDialogs } from "./PresetDialogs";
 import { PresetWorkspace } from "./PresetWorkspace";
 import { Toast } from "./primitives";
 import { RecycleBinWorkspace } from "./RecycleBinWorkspace";
-import { SettingsDialog } from "./SettingsDialog";
 import { SidebarResizeHandle } from "./SidebarResizeHandle";
 import { WindowTitleBar } from "./WindowTitleBar";
+
+type SettingsDialogComponent = typeof import("./SettingsDialog")["SettingsDialog"];
+type AppearanceDialogComponent = typeof import("./AppearanceDialog")["AppearanceDialog"];
+
+const loadSettingsDialog = async (): Promise<SettingsDialogComponent> =>
+  (await import("./SettingsDialog")).SettingsDialog;
+const loadAppearanceDialog = async (): Promise<AppearanceDialogComponent> =>
+  (await import("./AppearanceDialog")).AppearanceDialog;
+
+/** 在挂载后立即加载代码块，加载完直接作为组件使用，避免 React.lazy 首次打开的额外等待。 */
+function useLoadedComponent<T>(load: () => Promise<T>): T | null {
+  const [component, setComponent] = useState<T | null>(null);
+  useEffect(() => {
+    let active = true;
+    void load().then((loaded) => {
+      if (active) setComponent(() => loaded);
+    });
+    return () => {
+      active = false;
+    };
+  }, [load]);
+  return component;
+}
 
 type WorkspaceAppProps = {
   readonly client: DnfApi | undefined;
@@ -92,6 +113,8 @@ export function WorkspaceApp({ client }: WorkspaceAppProps): React.JSX.Element {
   const notice = directorySettings.notice ?? patchTools.notice ?? workspace.notice;
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
+  const SettingsDialog = useLoadedComponent(loadSettingsDialog);
+  const AppearanceDialog = useLoadedComponent(loadAppearanceDialog);
   const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SIDEBAR_WIDTH);
   const appearance = useAppearance(client, workspace.showNotice);
   const recovery = useRecoveryState(client);
@@ -466,7 +489,7 @@ export function WorkspaceApp({ client }: WorkspaceAppProps): React.JSX.Element {
         onRename={presets.rename}
         presets={presets.presets}
       />
-      {settingsOpen ? (
+      {settingsOpen && SettingsDialog !== null ? (
         <SettingsDialog
           currentVersion={client?.appInfo.version ?? "1.3.4"}
           directorySettings={directorySettings}
@@ -482,7 +505,7 @@ export function WorkspaceApp({ client }: WorkspaceAppProps): React.JSX.Element {
           update={appUpdate}
         />
       ) : null}
-      {appearanceOpen ? (
+      {appearanceOpen && AppearanceDialog !== null ? (
         <AppearanceDialog
           appearance={appearance.appearance}
           busy={appearance.busy}
