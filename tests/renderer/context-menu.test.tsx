@@ -48,7 +48,7 @@ async function openContextMenuAt(clientX: number, clientY: number): Promise<HTML
     clientX,
     clientY,
   });
-  return screen.getByRole("menu");
+  return screen.findByRole("menu");
 }
 
 describe("item context menu placement", () => {
@@ -145,7 +145,7 @@ async function openMoveSubmenu(): Promise<HTMLElement> {
     clientX: 100,
     clientY: 100,
   });
-  const submenu = screen.getByRole("menu").querySelector(".item-context-submenu");
+  const submenu = (await screen.findByRole("menu")).querySelector(".item-context-submenu");
   expect(submenu).not.toBeNull();
   fireEvent.mouseEnter(submenu as HTMLElement);
   const panel = document.querySelector(".item-context-submenu-panel");

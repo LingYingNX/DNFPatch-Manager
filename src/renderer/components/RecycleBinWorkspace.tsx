@@ -2,9 +2,13 @@ import { Archive, ArchiveRestore, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { RecycleEntryDto } from "../../shared/ipc-contracts";
 import type { SelectionModifiers } from "../workspace/useItemSelection";
-import { ContextMenu } from "./ContextMenu";
+import { useLoadedComponent } from "../workspace/useLoadedComponent";
 import { Dialog } from "./Dialog";
 import { CommandButton } from "./primitives";
+
+type ContextMenuComponent = typeof import("./ContextMenu")["ContextMenu"];
+const loadContextMenu = async (): Promise<ContextMenuComponent> =>
+  (await import("./ContextMenu")).ContextMenu;
 
 type RecycleBinOperations = {
   readonly deleteRecycleItems: (entries: readonly RecycleEntryDto[]) => Promise<boolean>;
@@ -21,6 +25,7 @@ export function RecycleBinWorkspace({
   operations,
   recycleEntries,
 }: RecycleBinWorkspaceProps): React.JSX.Element {
+  const ContextMenu = useLoadedComponent(loadContextMenu);
   const [selectedIds, setSelectedIds] = useState<readonly string[]>([]);
   const [anchorId, setAnchorId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -254,7 +259,7 @@ export function RecycleBinWorkspace({
           )}
         </section>
       )}
-      {contextMenu === null ? null : (
+      {contextMenu === null || ContextMenu === null ? null : (
         <ContextMenu
           actions={[
             {

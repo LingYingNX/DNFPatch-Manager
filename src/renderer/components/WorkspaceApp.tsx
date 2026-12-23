@@ -7,45 +7,44 @@ import { useAppearance } from "../workspace/useAppearance";
 import { useAppUpdate } from "../workspace/useAppUpdate";
 import { useDirectorySettings } from "../workspace/useDirectorySettings";
 import { useItemSelection } from "../workspace/useItemSelection";
+import { useLoadedComponent } from "../workspace/useLoadedComponent";
 import { usePatchTools } from "../workspace/usePatchTools";
 import { usePresets } from "../workspace/usePresets";
 import { useRecoveryState } from "../workspace/useRecoveryState";
 import { useWorkspace } from "../workspace/useWorkspace";
 import { useWorkspaceOperations } from "../workspace/useWorkspaceOperations";
-import { type CategoryDialog, CategoryDialogs } from "./CategoryDialogs";
+import type { CategoryDialog } from "./CategoryDialogs";
 import { CategorySidebar } from "./CategorySidebar";
 import { DynamicWallpaperLayer } from "./DynamicWallpaperLayer";
 import { ItemWorkspace, type MoveTarget } from "./ItemWorkspace";
-import { type OperationDialog, OperationDialogs } from "./OperationDialogs";
-import { type PresetDialog, PresetDialogs } from "./PresetDialogs";
-import { PresetWorkspace } from "./PresetWorkspace";
+import type { OperationDialog } from "./OperationDialogs";
+import type { PresetDialog } from "./PresetDialogs";
 import { Toast } from "./primitives";
-import { RecycleBinWorkspace } from "./RecycleBinWorkspace";
 import { SidebarResizeHandle } from "./SidebarResizeHandle";
 import { WindowTitleBar } from "./WindowTitleBar";
 
 type SettingsDialogComponent = typeof import("./SettingsDialog")["SettingsDialog"];
 type AppearanceDialogComponent = typeof import("./AppearanceDialog")["AppearanceDialog"];
+type RecycleBinWorkspaceComponent = typeof import("./RecycleBinWorkspace")["RecycleBinWorkspace"];
+type PresetWorkspaceComponent = typeof import("./PresetWorkspace")["PresetWorkspace"];
+type CategoryDialogsComponent = typeof import("./CategoryDialogs")["CategoryDialogs"];
+type OperationDialogsComponent = typeof import("./OperationDialogs")["OperationDialogs"];
+type PresetDialogsComponent = typeof import("./PresetDialogs")["PresetDialogs"];
 
 const loadSettingsDialog = async (): Promise<SettingsDialogComponent> =>
   (await import("./SettingsDialog")).SettingsDialog;
 const loadAppearanceDialog = async (): Promise<AppearanceDialogComponent> =>
   (await import("./AppearanceDialog")).AppearanceDialog;
-
-/** 在挂载后立即加载代码块，加载完直接作为组件使用，避免 React.lazy 首次打开的额外等待。 */
-function useLoadedComponent<T>(load: () => Promise<T>): T | null {
-  const [component, setComponent] = useState<T | null>(null);
-  useEffect(() => {
-    let active = true;
-    void load().then((loaded) => {
-      if (active) setComponent(() => loaded);
-    });
-    return () => {
-      active = false;
-    };
-  }, [load]);
-  return component;
-}
+const loadRecycleBinWorkspace = async (): Promise<RecycleBinWorkspaceComponent> =>
+  (await import("./RecycleBinWorkspace")).RecycleBinWorkspace;
+const loadPresetWorkspace = async (): Promise<PresetWorkspaceComponent> =>
+  (await import("./PresetWorkspace")).PresetWorkspace;
+const loadCategoryDialogs = async (): Promise<CategoryDialogsComponent> =>
+  (await import("./CategoryDialogs")).CategoryDialogs;
+const loadOperationDialogs = async (): Promise<OperationDialogsComponent> =>
+  (await import("./OperationDialogs")).OperationDialogs;
+const loadPresetDialogs = async (): Promise<PresetDialogsComponent> =>
+  (await import("./PresetDialogs")).PresetDialogs;
 
 type WorkspaceAppProps = {
   readonly client: DnfApi | undefined;
@@ -115,6 +114,11 @@ export function WorkspaceApp({ client }: WorkspaceAppProps): React.JSX.Element {
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const SettingsDialog = useLoadedComponent(loadSettingsDialog);
   const AppearanceDialog = useLoadedComponent(loadAppearanceDialog);
+  const RecycleBinWorkspace = useLoadedComponent(loadRecycleBinWorkspace);
+  const PresetWorkspace = useLoadedComponent(loadPresetWorkspace);
+  const CategoryDialogs = useLoadedComponent(loadCategoryDialogs);
+  const OperationDialogs = useLoadedComponent(loadOperationDialogs);
+  const PresetDialogs = useLoadedComponent(loadPresetDialogs);
   const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SIDEBAR_WIDTH);
   const appearance = useAppearance(client, workspace.showNotice);
   const recovery = useRecoveryState(client);
@@ -200,19 +204,27 @@ export function WorkspaceApp({ client }: WorkspaceAppProps): React.JSX.Element {
         <h2>待构建</h2>
       </main>
     ) : navigation.kind === "recycle" ? (
-      <RecycleBinWorkspace operations={operations} recycleEntries={workspace.recycleEntries} />
+      RecycleBinWorkspace === null ? (
+        <main className="placeholder-workspace" aria-label="正在加载回收站" />
+      ) : (
+        <RecycleBinWorkspace operations={operations} recycleEntries={workspace.recycleEntries} />
+      )
     ) : navigation.kind === "presets" ? (
-      <PresetWorkspace
-        busyKey={presets.busyKey}
-        loading={presets.loading}
-        onDelete={(preset) => setPresetDialog({ kind: "delete", preset })}
-        onToggle={(id, enabled) => void presets.setEnabled(id, enabled)}
-        onRename={(preset) => setPresetDialog({ kind: "rename", preset })}
-        presets={presets.presets}
-        readOnly={recovery.readOnly}
-        workspaceItems={workspace.items}
-        workspaceLoading={workspace.loading}
-      />
+      PresetWorkspace === null ? (
+        <main className="placeholder-workspace" aria-label="正在加载预设工作区" />
+      ) : (
+        <PresetWorkspace
+          busyKey={presets.busyKey}
+          loading={presets.loading}
+          onDelete={(preset) => setPresetDialog({ kind: "delete", preset })}
+          onToggle={(id, enabled) => void presets.setEnabled(id, enabled)}
+          onRename={(preset) => setPresetDialog({ kind: "rename", preset })}
+          presets={presets.presets}
+          readOnly={recovery.readOnly}
+          workspaceItems={workspace.items}
+          workspaceLoading={workspace.loading}
+        />
+      )
     ) : (
       <ItemWorkspace
         categoryPath={workspace.categoryPath}
@@ -464,31 +476,37 @@ export function WorkspaceApp({ client }: WorkspaceAppProps): React.JSX.Element {
         />
         {itemWorkspace}
       </div>
-      <OperationDialogs
-        active={activeDialog}
-        navigationSnapshot={workspace.navigationSnapshot}
-        onClose={() => setActiveDialog(null)}
-        operations={operations}
-        selectedItems={selection.selectedItems}
-      />
-      <CategoryDialogs
-        active={categoryDialog}
-        categoryPath={deletionTargetPath}
-        deleteCategory={async () =>
-          (await workspace.deleteCategoryAt(deletionTargetPath, true)) === "deleted"
-        }
-        onClose={() => setCategoryDialog(null)}
-        renameCategory={workspace.renameCategory}
-      />
-      <PresetDialogs
-        active={presetDialog}
-        onAddItems={presets.addItems}
-        onClose={() => setPresetDialog(null)}
-        onCreate={presets.create}
-        onDelete={presets.remove}
-        onRename={presets.rename}
-        presets={presets.presets}
-      />
+      {OperationDialogs === null ? null : (
+        <OperationDialogs
+          active={activeDialog}
+          navigationSnapshot={workspace.navigationSnapshot}
+          onClose={() => setActiveDialog(null)}
+          operations={operations}
+          selectedItems={selection.selectedItems}
+        />
+      )}
+      {CategoryDialogs === null ? null : (
+        <CategoryDialogs
+          active={categoryDialog}
+          categoryPath={deletionTargetPath}
+          deleteCategory={async () =>
+            (await workspace.deleteCategoryAt(deletionTargetPath, true)) === "deleted"
+          }
+          onClose={() => setCategoryDialog(null)}
+          renameCategory={workspace.renameCategory}
+        />
+      )}
+      {PresetDialogs === null ? null : (
+        <PresetDialogs
+          active={presetDialog}
+          onAddItems={presets.addItems}
+          onClose={() => setPresetDialog(null)}
+          onCreate={presets.create}
+          onDelete={presets.remove}
+          onRename={presets.rename}
+          presets={presets.presets}
+        />
+      )}
       {settingsOpen && SettingsDialog !== null ? (
         <SettingsDialog
           currentVersion={client?.appInfo.version ?? "1.3.4"}

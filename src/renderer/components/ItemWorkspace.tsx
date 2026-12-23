@@ -55,8 +55,13 @@ import {
   workspaceItemReference,
 } from "../workspace/model";
 import type { SelectionModifiers } from "../workspace/useItemSelection";
+import { useLoadedComponent } from "../workspace/useLoadedComponent";
 import { computeVirtualWindow, type VirtualWindow } from "../workspace/virtual-window";
-import { ContextMenu, type ContextMenuAction } from "./ContextMenu";
+import type { ContextMenuAction } from "./ContextMenu";
+
+type ContextMenuComponent = typeof import("./ContextMenu")["ContextMenu"];
+const loadContextMenu = async (): Promise<ContextMenuComponent> =>
+  (await import("./ContextMenu")).ContextMenu;
 
 /** 星云搜索框的 6 颗粒子落点（--x / --y 乘数，见 toolbar.css 的 nebula-float）。
     纯装饰：聚焦时从框内左侧飞散一次。坐标照搬源设计，不要在这里调参。 */
@@ -273,6 +278,7 @@ const CARD_SCALE_STEP = 5;
 const SELECTION_DRAG_SLOP = 3;
 
 export function ItemWorkspace(props: ItemWorkspaceProps): React.JSX.Element {
+  const ContextMenu = useLoadedComponent(loadContextMenu);
   const [cardScale, setCardScale] = useState(100);
   const [selectionBoxActive, setSelectionBoxActive] = useState(false);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
@@ -1219,7 +1225,7 @@ export function ItemWorkspace(props: ItemWorkspaceProps): React.JSX.Element {
           </section>
         </div>
       )}
-      {contextMenu === null ? null : (
+      {contextMenu === null || ContextMenu === null ? null : (
         <ContextMenu
           actions={contextActions}
           disabled={props.operationBusy || props.readOnly}

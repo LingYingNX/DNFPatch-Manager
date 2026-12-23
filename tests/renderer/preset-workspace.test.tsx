@@ -55,8 +55,10 @@ describe("preset workspace", () => {
       ctrlKey: true,
     });
     fireEvent.contextMenu(screen.getByRole("button", { name: "sword.npk" }));
-    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "加入预设" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "预设名称" }), {
+    fireEvent.click(
+      within(await screen.findByRole("menu")).getByRole("menuitem", { name: "加入预设" }),
+    );
+    fireEvent.change(await screen.findByRole("textbox", { name: "预设名称" }), {
       target: { value: "测试预设" },
     });
     fireEvent.click(screen.getByRole("button", { name: "创建预设" }));
@@ -75,8 +77,10 @@ describe("preset workspace", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "coat.npk" }));
     fireEvent.contextMenu(screen.getByRole("button", { name: "coat.npk" }));
-    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "加入预设" }));
-    fireEvent.change(screen.getByRole("combobox", { name: "目标预设" }), {
+    fireEvent.click(
+      within(await screen.findByRole("menu")).getByRole("menuitem", { name: "加入预设" }),
+    );
+    fireEvent.change(await screen.findByRole("combobox", { name: "目标预设" }), {
       target: { value: PRESET_ID },
     });
     fireEvent.click(screen.getByRole("button", { name: "追加到预设" }));
@@ -131,7 +135,7 @@ describe("preset workspace", () => {
     const sidebar = await screen.findByRole("navigation", { name: "补丁分类" });
     fireEvent.click(within(sidebar).getByRole("button", { name: "预设" }));
     expect(await screen.findByRole("main", { name: "预设工作区" })).toBeInTheDocument();
-    expect(screen.getByText("测试预设")).toBeInTheDocument();
+    expect(await screen.findByText("测试预设")).toBeInTheDocument();
     expect(screen.getByText("缺失 1 项")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "查看预设 测试预设" }));
     expect(screen.getByText("gone.npk")).toBeInTheDocument();
@@ -140,14 +144,14 @@ describe("preset workspace", () => {
     await waitFor(() => expect(installed).toEqual([{ id: PRESET_ID }]));
 
     fireEvent.click(screen.getByRole("button", { name: "重命名预设 测试预设" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "预设名称" }), {
+    fireEvent.change(await screen.findByRole("textbox", { name: "预设名称" }), {
       target: { value: "新名称" },
     });
     fireEvent.click(screen.getByRole("button", { name: "确认" }));
     await waitFor(() => expect(renamed).toEqual([{ id: PRESET_ID, name: "新名称" }]));
 
     fireEvent.click(screen.getByRole("button", { name: "删除预设 新名称" }));
-    fireEvent.click(screen.getByRole("button", { name: "确认删除" }));
+    fireEvent.click(await screen.findByRole("button", { name: "确认删除" }));
     await waitFor(() => expect(deleted).toEqual([{ id: PRESET_ID }]));
   });
 

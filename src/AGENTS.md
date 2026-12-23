@@ -29,6 +29,7 @@ Electron 主进程、预加载桥、渲染进程 React UI 与共享类型。补�
 | `src/preload/` | `contextBridge` 暴露给渲染进程的 `DnfApi` |
 | `src/renderer/` | React 界面（`components/`、`styles/`、`workspace/`） |
 | `src/renderer/workspace/useDirectorySettings.ts` | 游戏目录与补丁资源库目录的统一 save/select/busy/notice 状态 |
+| `src/renderer/workspace/useLoadedComponent.ts` | 动态组件挂载后预热加载（`useLoadedComponent`），避免 React.lazy 首次打开的 Suspense 等待 |
 | `src/renderer/workspace/virtual-window.ts` | 大列表虚拟化窗口计算（默认超过 24 行才启用，小列表保持全量 DOM） |
 | `src/core/` | 按业务域拆分的逻辑，不得依赖 renderer 组件 |
 | `src/core/application/category-relocation-service.ts` | 分类改名/移动时统一迁移目录、安装记录、组、预览、预设、排序与样式 |
@@ -102,7 +103,7 @@ pnpm build
 - 补丁卡片拖出（带 `.npk`/`.bk2`）统一走 `webContents.startDrag`（`src/main/ipc/patch-drag-ipc.ts`）：`icon` 为空时 Electron 会静默不启动拖拽；原生拖拽回窗口的 drop 事件晚于 `startDrag` 返回，`item-drag.ts` 的拖拽会话必须延迟清理，drop 处理器用 `readWorkspaceItemDrag` 读取项目、`workspaceItemDropEffect` 设置 `copy`，不要各自 `getData`。纯组卡片没有实体文件，仍走 HTML5 自定义 MIME。
 - 分类右键「导出」是复制语义，必须走 `core/library/category-export.ts` 并保持只复制补丁文件；导出位置在补丁库或源文件夹内部时拒绝。
 - 启动状态读取：渲染层首屏目录/工具/外观/分类样式/预设/回收站/恢复/窗口状态走 `app:get-bootstrap` 一次批量 IPC；preload 只在字段首次调用时消费批量结果，后续刷新必须回落原通道。新增只读通道必须同时加入 `src/main/ipc/recovery-mode.ts` 的 `READ_CHANNELS`，否则只读恢复模式会把它当写操作屏蔽。
-- 设置/外观对话框由 `WorkspaceApp` 动态导入（`useLoadedComponent`，挂载后立即预热；不要改回 `React.lazy`，首开会多约 300ms Suspense 等待）；对话框测试必须 `await screen.findByRole("dialog", ...)`，不要恢复同步导入。
+- 低频块（设置/外观/分类/操作/预设对话框、回收站与预设工作区、右键菜单）由 `useLoadedComponent` 在挂载后预热动态导入（`src/renderer/workspace/useLoadedComponent.ts`）；不要改回同步导入或 `React.lazy`（首开会多约 300ms Suspense 等待）；相关测试必须 `await screen.findByRole(...)`，加载占位的 aria-label 不得复用最终视图的 aria-label。
 - 大列表（>24 行）由 `virtual-window.ts` 只渲染可见窗口；改 `ItemWorkspace` 时保留小列表全量 DOM 与滚动占位。
 - 扫描索引只缓存目录指纹（目录 mtime + 条目名称）匹配的快照，不检测关闭期间的原地内容修改；扫描缓存/索引键必须包含 `savedOrdersKey` 与 `groupsKey`；运行时文件变化由 `scan-cache` 的 watcher 按分类路径失效。
 - 批量安装/导入/重定位校验/禁用/回收删除统一用 `mapWithConcurrency` 做有界并发（上限 4），错误按输入顺序返回，部分失败先清理已写目标再抛出，不要改成无界 `Promise.all` 直接写盘。

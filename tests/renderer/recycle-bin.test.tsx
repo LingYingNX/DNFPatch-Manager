@@ -64,7 +64,7 @@ describe("recycle bin", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "回收站" }));
 
-    expect(screen.getByRole("main", { name: "回收站" })).toBeInTheDocument();
+    expect(await screen.findByRole("main", { name: "回收站" })).toBeInTheDocument();
     expect(screen.queryByRole("fieldset", { name: "启用状态" })).not.toBeInTheDocument();
     expect(await screen.findByText("1")).toBeInTheDocument();
     expect(screen.queryByText("1 个项目")).not.toBeInTheDocument();
