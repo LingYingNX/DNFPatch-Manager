@@ -32,6 +32,12 @@ export default defineConfig({
     plugins: [react()],
     build: {
       minify: true,
+      rollupOptions: {
+        input: {
+          index: resolve("src/renderer/index.html"),
+          "thumbnail-worker": resolve("src/renderer/thumbnail-worker.html"),
+        },
+      },
     },
   },
 });

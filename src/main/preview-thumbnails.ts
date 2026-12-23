@@ -3,23 +3,18 @@ import type { Dirent } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { win32 } from "node:path";
 
-export type ThumbnailImage = {
-  readonly isEmpty: () => boolean;
-  readonly getSize: () => { readonly width: number; readonly height: number };
-  readonly resize: (options: {
-    readonly width: number;
-    readonly height: number;
-    readonly quality: "good";
-  }) => ThumbnailImage;
-  readonly toPNG: () => Buffer;
+export type ThumbnailGenerationRequest = {
+  readonly sourcePath: string;
+  readonly maxSize: number;
 };
 
-export type ThumbnailImageFactory = (path: string) => ThumbnailImage;
+/** 在渲染进程 Canvas 中解码、缩放并编码 PNG；返回 null 表示无需/无法生成缩略图。 */
+export type ThumbnailGenerator = (request: ThumbnailGenerationRequest) => Promise<Buffer | null>;
 
 type ThumbnailOptions = {
   readonly sourcePath: string;
   readonly cacheRoot: string;
-  readonly createImage: ThumbnailImageFactory;
+  readonly generateThumbnail: ThumbnailGenerator;
   readonly maxSize?: number;
   readonly minSourceBytes?: number;
 };
@@ -30,12 +25,13 @@ const inFlight = new Map<string, Promise<Buffer | null>>();
 const THUMBNAIL_SOURCE_EXTENSIONS = new Set([".bmp", ".gif", ".jpeg", ".jpg", ".png", ".webp"]);
 
 /**
- * 大图卡片缩略图：命中磁盘缓存直接返回；否则用 Electron nativeImage
- * 缩小到最长边 512px、编码为 PNG（保留透明通道）。小图与 GIF 返回 null，
- * 调用方继续返回原图，避免无收益的重编码和动画丢失。
+ * 大图卡片缩略图：命中磁盘缓存直接返回；否则交给异步生成器在渲染进程
+ * 缩小到最长边 512px 并编码为 PNG（保留透明通道），避免阻塞主进程。
+ * 小图、GIF 与不支持的扩展名返回 null，调用方继续返回原图。
  */
 export async function readOrCreateThumbnail(options: ThumbnailOptions): Promise<Buffer | null> {
-  if (win32.extname(options.sourcePath).toLocaleLowerCase() === ".gif") return null;
+  const extension = win32.extname(options.sourcePath).toLocaleLowerCase();
+  if (extension === ".gif" || !THUMBNAIL_SOURCE_EXTENSIONS.has(extension)) return null;
 
   let metadata: Awaited<ReturnType<typeof stat>>;
   try {
@@ -61,19 +57,11 @@ export async function readOrCreateThumbnail(options: ThumbnailOptions): Promise<
 
   const work = (async (): Promise<Buffer | null> => {
     try {
-      const image = options.createImage(options.sourcePath);
-      if (image.isEmpty()) return null;
-      const size = image.getSize();
-      const largest = Math.max(size.width, size.height);
-      const maxSize = options.maxSize ?? DEFAULT_MAX_SIZE;
-      if (largest <= maxSize) return null;
-      const scale = maxSize / largest;
-      const resized = image.resize({
-        width: Math.max(1, Math.round(size.width * scale)),
-        height: Math.max(1, Math.round(size.height * scale)),
-        quality: "good",
+      const data = await options.generateThumbnail({
+        sourcePath: options.sourcePath,
+        maxSize: options.maxSize ?? DEFAULT_MAX_SIZE,
       });
-      const data = resized.toPNG();
+      if (data === null || data.length === 0) return null;
       await mkdir(options.cacheRoot, { recursive: true });
       const staging = `${file}.${process.pid.toString()}.tmp`;
       try {
@@ -93,11 +81,11 @@ export async function readOrCreateThumbnail(options: ThumbnailOptions): Promise<
   return work;
 }
 
-/** 启动后空闲预热已有预览，避免首次展示大图时在主线程同步生成缩略图。 */
+/** 启动后空闲预热已有预览，避免首次展示大图时才开始生成缩略图。 */
 export async function warmPreviewThumbnails(options: {
   readonly assetsRoot: string;
   readonly cacheRoot: string;
-  readonly createImage: ThumbnailImageFactory;
+  readonly generateThumbnail: ThumbnailGenerator;
 }): Promise<number> {
   let entries: Dirent[];
   try {
@@ -111,7 +99,7 @@ export async function warmPreviewThumbnails(options: {
     if (!THUMBNAIL_SOURCE_EXTENSIONS.has(win32.extname(entry.name).toLocaleLowerCase())) continue;
     const thumbnail = await readOrCreateThumbnail({
       cacheRoot: options.cacheRoot,
-      createImage: options.createImage,
+      generateThumbnail: options.generateThumbnail,
       sourcePath: win32.join(options.assetsRoot, entry.name),
     });
     if (thumbnail !== null) warmed += 1;

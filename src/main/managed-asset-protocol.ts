@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { win32 } from "node:path";
-import { nativeImage, protocol } from "electron";
+import { protocol } from "electron";
 import { resolveManagedAssetUrl } from "../core/assets/managed-image-assets";
 import { statLibraryPreviewFile } from "../core/library/library-preview";
 import type { AppPaths } from "./app-paths";
@@ -14,6 +14,7 @@ import {
   WALLPAPER_SCHEME_PRIVILEGES,
 } from "./library-schemes";
 import { readOrCreateThumbnail } from "./preview-thumbnails";
+import { generatePreviewThumbnail } from "./thumbnail-renderer";
 
 protocol.registerSchemesAsPrivileged([
   { scheme: ASSET_SCHEME, privileges: ASSET_SCHEME_PRIVILEGES },
@@ -27,7 +28,6 @@ export function registerManagedAssetProtocol(paths: AppPaths): void {
     wallpaperRoot: win32.join(paths.dataRoot, "wallpapers"),
   };
   const thumbnailRoot = win32.join(paths.dataRoot, "previews", "thumbs");
-  const createImage = (path: string) => nativeImage.createFromPath(path);
   protocol.handle(ASSET_SCHEME, async (request) => {
     const resolved = resolveManagedAssetUrl(roots, request.url);
     if (!resolved.ok) return new Response(null, { status: 404 });
@@ -36,7 +36,7 @@ export function registerManagedAssetProtocol(paths: AppPaths): void {
       if (requestUrl.searchParams.get("thumb") === "1") {
         const thumbnail = await readOrCreateThumbnail({
           cacheRoot: thumbnailRoot,
-          createImage,
+          generateThumbnail: generatePreviewThumbnail,
           sourcePath: resolved.value,
         });
         if (thumbnail !== null) {
@@ -68,7 +68,6 @@ export function registerManagedAssetProtocol(paths: AppPaths): void {
 
 export function registerLibraryPreviewProtocol(paths: AppPaths): void {
   const thumbnailRoot = win32.join(paths.dataRoot, "previews", "thumbs");
-  const createImage = (path: string) => nativeImage.createFromPath(path);
   try {
     protocol.unhandle(LIBRARY_SCHEME);
   } catch {
@@ -85,7 +84,7 @@ export function registerLibraryPreviewProtocol(paths: AppPaths): void {
     if (requestUrl.searchParams.get("thumb") === "1") {
       const thumbnail = await readOrCreateThumbnail({
         cacheRoot: thumbnailRoot,
-        createImage,
+        generateThumbnail: generatePreviewThumbnail,
         sourcePath: absolutePath,
       });
       if (thumbnail !== null) {

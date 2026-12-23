@@ -4,8 +4,7 @@ import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   readOrCreateThumbnail,
-  type ThumbnailImage,
-  type ThumbnailImageFactory,
+  type ThumbnailGenerator,
   warmPreviewThumbnails,
 } from "../../src/main/preview-thumbnails";
 
@@ -30,91 +29,129 @@ async function createFixture(): Promise<{
   return { cacheRoot, source };
 }
 
-function image(width: number, height: number, data = Buffer.from("thumb")): ThumbnailImage {
-  return {
-    isEmpty: () => false,
-    getSize: () => ({ width, height }),
-    resize: (options) => image(options.width, options.height, data),
-    toPNG: () => data,
-  };
-}
-
 describe("preview thumbnails", () => {
-  it("resizes a large image once and reuses the cached PNG", async () => {
+  it("generates a large thumbnail once and reuses the cached PNG", async () => {
     const { cacheRoot, source } = await createFixture();
-    let created = 0;
-    let resized: { width: number; height: number } | null = null;
-    const createImage: ThumbnailImageFactory = () => {
-      created += 1;
-      const original = image(2000, 1000);
-      return {
-        ...original,
-        resize: (options) => {
-          resized = { width: options.width, height: options.height };
-          return image(options.width, options.height);
-        },
-      };
+    const requests: Array<{ readonly sourcePath: string; readonly maxSize: number }> = [];
+    const generateThumbnail: ThumbnailGenerator = async (request) => {
+      requests.push(request);
+      return Buffer.from("thumb");
     };
 
-    const first = await readOrCreateThumbnail({ cacheRoot, createImage, sourcePath: source });
-    const second = await readOrCreateThumbnail({ cacheRoot, createImage, sourcePath: source });
+    const first = await readOrCreateThumbnail({ cacheRoot, generateThumbnail, sourcePath: source });
+    const second = await readOrCreateThumbnail({
+      cacheRoot,
+      generateThumbnail,
+      sourcePath: source,
+    });
 
     expect(first).toEqual(Buffer.from("thumb"));
     expect(second).toEqual(Buffer.from("thumb"));
-    expect(created).toBe(1);
-    expect(resized).toEqual({ width: 512, height: 256 });
+    expect(requests).toEqual([{ sourcePath: source, maxSize: 512 }]);
     const entries = await readdir(cacheRoot);
     expect(entries).toHaveLength(1);
     expect(await readFile(join(cacheRoot, entries[0] ?? ""))).toEqual(Buffer.from("thumb"));
   });
 
-  it("skips files below the byte threshold, small dimensions, and GIFs", async () => {
+  it("skips small files, GIFs, and unsupported extensions without generating", async () => {
     const { cacheRoot, source } = await createFixture();
-    let created = 0;
-    const createImage: ThumbnailImageFactory = () => {
-      created += 1;
-      return image(100, 100);
+    const requests: string[] = [];
+    const generateThumbnail: ThumbnailGenerator = async (request) => {
+      requests.push(request.sourcePath);
+      return Buffer.from("thumb");
     };
-    const small = await readOrCreateThumbnail({
-      cacheRoot,
-      createImage,
-      minSourceBytes: 1024 * 1024,
-      sourcePath: source,
-    });
-    expect(small).toBeNull();
-    expect(created).toBe(0);
 
     expect(
       await readOrCreateThumbnail({
         cacheRoot,
-        createImage,
+        generateThumbnail,
+        minSourceBytes: 1024 * 1024,
         sourcePath: source,
       }),
     ).toBeNull();
-    expect(created).toBe(1);
 
     const gif = join(dirname(source), "animation.gif");
     await writeFile(gif, Buffer.alloc(600 * 1024, 8));
-    expect(await readOrCreateThumbnail({ cacheRoot, createImage, sourcePath: gif })).toBeNull();
-    expect(created).toBe(1);
+    expect(
+      await readOrCreateThumbnail({ cacheRoot, generateThumbnail, sourcePath: gif }),
+    ).toBeNull();
+
+    const video = join(dirname(source), "clip.mp4");
+    await writeFile(video, Buffer.alloc(600 * 1024, 9));
+    expect(
+      await readOrCreateThumbnail({ cacheRoot, generateThumbnail, sourcePath: video }),
+    ).toBeNull();
+
+    expect(requests).toEqual([]);
+    expect(await readdir(cacheRoot)).toEqual([]);
+  });
+
+  it("returns null and caches nothing when generation is skipped or fails", async () => {
+    const { cacheRoot, source } = await createFixture();
+
+    expect(
+      await readOrCreateThumbnail({
+        cacheRoot,
+        generateThumbnail: async () => null,
+        sourcePath: source,
+      }),
+    ).toBeNull();
+    expect(
+      await readOrCreateThumbnail({
+        cacheRoot,
+        generateThumbnail: async () => {
+          throw new Error("decode failed");
+        },
+        sourcePath: source,
+      }),
+    ).toBeNull();
+    expect(await readdir(cacheRoot)).toEqual([]);
+  });
+
+  it("deduplicates concurrent generation for the same source", async () => {
+    const { cacheRoot, source } = await createFixture();
+    let resolveGeneration: (value: Buffer | null) => void = () => {};
+    let calls = 0;
+    const generateThumbnail: ThumbnailGenerator = () => {
+      calls += 1;
+      return new Promise((resolve) => {
+        resolveGeneration = resolve;
+      });
+    };
+
+    const first = readOrCreateThumbnail({ cacheRoot, generateThumbnail, sourcePath: source });
+    const second = readOrCreateThumbnail({ cacheRoot, generateThumbnail, sourcePath: source });
+    while (calls === 0) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+    resolveGeneration(Buffer.from("thumb"));
+
+    expect(await Promise.all([first, second])).toEqual([
+      Buffer.from("thumb"),
+      Buffer.from("thumb"),
+    ]);
+    expect(calls).toBe(1);
+    expect(
+      await readOrCreateThumbnail({ cacheRoot, generateThumbnail, sourcePath: source }),
+    ).toEqual(Buffer.from("thumb"));
+    expect(calls).toBe(1);
   });
 
   it("warms existing large preview assets", async () => {
     const { cacheRoot, source } = await createFixture();
-    let created = 0;
-    const createImage: ThumbnailImageFactory = () => {
-      created += 1;
-      return image(2000, 1000);
-    };
+    const requests: string[] = [];
 
     await expect(
       warmPreviewThumbnails({
         assetsRoot: dirname(source),
         cacheRoot,
-        createImage,
+        generateThumbnail: async (request) => {
+          requests.push(request.sourcePath);
+          return Buffer.from("thumb");
+        },
       }),
     ).resolves.toBe(1);
-    expect(created).toBe(1);
+    expect(requests).toEqual([source]);
     expect(await readdir(cacheRoot)).toHaveLength(1);
   });
 });

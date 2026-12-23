@@ -1,6 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { win32 } from "node:path";
-import { type BrowserWindow, nativeImage } from "electron";
+import type { BrowserWindow } from "electron";
 import { createCategoryDeleteService } from "../core/application/category-delete-service";
 import { createCategoryRelocationService } from "../core/application/category-relocation-service";
 import { createLibraryLifecycleService } from "../core/application/library-lifecycle-service";
@@ -44,6 +44,7 @@ import {
   type VideoPreviewScheduler,
 } from "./library/video-preview-scheduler";
 import { readOrCreateThumbnail } from "./preview-thumbnails";
+import { generatePreviewThumbnail } from "./thumbnail-renderer";
 
 export type DesktopRuntime = {
   readonly paths: AppPaths;
@@ -106,7 +107,7 @@ export async function createDesktopRuntime({
     onAssetCopied: async (assetPath) => {
       await readOrCreateThumbnail({
         cacheRoot: previewThumbnailRoot,
-        createImage: (sourcePath) => nativeImage.createFromPath(sourcePath),
+        generateThumbnail: generatePreviewThumbnail,
         sourcePath: assetPath,
       });
     },

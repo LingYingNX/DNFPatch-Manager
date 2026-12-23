@@ -1,5 +1,5 @@
 import { dirname, join } from "node:path";
-import { app, BrowserWindow, Menu, nativeImage, screen } from "electron";
+import { app, BrowserWindow, Menu, screen } from "electron";
 import { createAppSettingsStore, readAppSettings } from "../core/appearance/appearance-settings";
 import { createWallpaperEngineCatalog } from "../core/wallpapers/wallpaper-engine-catalog";
 import { IPC_CHANNELS } from "../shared/ipc-contracts";
@@ -7,6 +7,12 @@ import { applyLibraryDirectory, resolveRuntimeAppPaths } from "./app-paths";
 import { createDesktopSession } from "./desktop-session";
 import { registerManagedAssetProtocol } from "./managed-asset-protocol";
 import { warmPreviewThumbnails } from "./preview-thumbnails";
+import {
+  disposePreviewThumbnailRenderer,
+  generatePreviewThumbnail,
+  isPreviewThumbnailWorkerWindow,
+  resumePreviewThumbnailRenderer,
+} from "./thumbnail-renderer";
 import { registerWallpaperEngineProtocol } from "./wallpaper-engine-protocol";
 import { recoverWindowPosition } from "./window-placement";
 
@@ -58,7 +64,9 @@ if (!hasSingleInstanceLock) {
   app.quit();
 } else {
   app.on("second-instance", () => {
-    const [window] = BrowserWindow.getAllWindows();
+    const window = BrowserWindow.getAllWindows().find(
+      (candidate) => !isPreviewThumbnailWorkerWindow(candidate),
+    );
     if (window === undefined) return;
     if (window.isMinimized()) window.restore();
     window.focus();
@@ -95,7 +103,11 @@ if (!hasSingleInstanceLock) {
     registerWallpaperEngineProtocol(wallpaperEngine);
 
     const openWindow = async (): Promise<void> => {
+      resumePreviewThumbnailRenderer();
       const nextWindow = createWindow();
+      nextWindow.once("closed", () => {
+        disposePreviewThumbnailRenderer();
+      });
       let bootstrapDone = false;
       nextWindow.webContents.on("did-finish-load", () => {
         if (bootstrapDone && !nextWindow.isDestroyed()) {
@@ -125,12 +137,16 @@ if (!hasSingleInstanceLock) {
       void warmPreviewThumbnails({
         assetsRoot: join(paths.dataRoot, "previews"),
         cacheRoot: join(paths.dataRoot, "previews", "thumbs"),
-        createImage: (path) => nativeImage.createFromPath(path),
+        generateThumbnail: generatePreviewThumbnail,
       });
     }, 1_200).unref();
 
     app.on("activate", () => {
-      if (BrowserWindow.getAllWindows().length === 0) {
+      if (
+        BrowserWindow.getAllWindows().filter(
+          (candidate) => !isPreviewThumbnailWorkerWindow(candidate),
+        ).length === 0
+      ) {
         void openWindow();
       }
     });
