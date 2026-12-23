@@ -50,13 +50,21 @@ export async function prepareDisableInstallItems(
   }
 
   try {
+    const checks = await Promise.all(
+      records.map(async (record) => {
+        if (!(await pathExists(record.targetPath))) return { kind: "missing" as const };
+        if ((await hashFile(record.targetPath)) !== record.targetHash) {
+          return { kind: "modified" as const, record };
+        }
+        return { kind: "live" as const, record };
+      }),
+    );
     const liveRecords: InstallationRecord[] = [];
-    for (const record of records) {
-      if (!(await pathExists(record.targetPath))) continue;
-      if ((await hashFile(record.targetPath)) !== record.targetHash) {
-        return err({ code: "TARGET_MODIFIED", targetPath: record.targetPath });
+    for (const check of checks) {
+      if (check.kind === "modified") {
+        return err({ code: "TARGET_MODIFIED", targetPath: check.record.targetPath });
       }
-      liveRecords.push(record);
+      if (check.kind === "live") liveRecords.push(check.record);
     }
     const transactionId = context.createId();
     const backupRoot = win32.join(context.dataRoot, "install-transactions", transactionId);

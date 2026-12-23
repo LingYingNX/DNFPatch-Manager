@@ -1,6 +1,9 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { applyPerformanceProfile } from "./workspace/performance-profile";
+
+applyPerformanceProfile();
 
 const rootElement = document.getElementById("root");
 

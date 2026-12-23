@@ -83,6 +83,7 @@ if (!hasSingleInstanceLock) {
     app.setPath("sessionData", join(electronDataRoot, "session"));
     registerManagedAssetProtocol(paths);
     const wallpaperEngine = createWallpaperEngineCatalog({
+      cacheFile: join(paths.dataRoot, "wallpaper-engine-cache.json"),
       readDirectory: async () => {
         const current = await readAppSettings(
           createAppSettingsStore(join(paths.dataRoot, "settings.json")),

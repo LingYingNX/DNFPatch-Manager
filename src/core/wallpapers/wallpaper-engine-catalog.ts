@@ -1,5 +1,7 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import { win32 } from "node:path";
+import { z } from "zod";
+import { createAtomicJsonStore } from "../state/atomic-json-store";
 import {
   classifyWallpaperEngineType,
   isWallpaperEntryFile,
@@ -37,7 +39,26 @@ export type WallpaperEngineCatalog = {
 export type WallpaperEngineCatalogOptions = {
   /** 用户在设置里指定的目录；未指定时为 null。 */
   readonly readDirectory: () => Promise<string | null>;
+  /** 可选磁盘缓存，跨启动复用目录扫描结果。 */
+  readonly cacheFile?: string | undefined;
 };
+
+const CachedProjectSchema = z.object({
+  id: z.string(),
+  source: z.enum(["workshop", "default", "my", "custom"]),
+  directory: z.string(),
+  title: z.string(),
+  type: z.enum(["video", "web", "scene", "other"]),
+  embeddable: z.boolean(),
+  entryRelativePath: z.string().nullable(),
+  previewRelativePath: z.string().nullable(),
+});
+
+const CatalogCacheSchema = z.object({
+  formatVersion: z.literal(1),
+  directory: z.string().nullable(),
+  projects: z.array(CachedProjectSchema),
+});
 
 async function pathIsDirectory(path: string): Promise<boolean> {
   try {
@@ -222,38 +243,71 @@ export function createWallpaperEngineCatalog(
 ): WallpaperEngineCatalog {
   let cached: WallpaperEngineSnapshot | null = null;
   let inflight: Promise<WallpaperEngineSnapshot> | null = null;
+  let inflightMode: "cache" | "fresh" | null = null;
+  const cacheStore =
+    options.cacheFile === undefined
+      ? null
+      : createAtomicJsonStore(options.cacheFile, CatalogCacheSchema);
 
-  const load = async (): Promise<WallpaperEngineSnapshot> => {
+  const readCached = async (directory: string | null): Promise<WallpaperEngineSnapshot | null> => {
+    if (cacheStore === null) return null;
+    const result = await cacheStore.read();
+    if (!result.ok || result.value.directory !== directory) return null;
+    return {
+      configured: directory !== null,
+      directory,
+      projects: result.value.projects,
+    };
+  };
+
+  const load = async (useCache: boolean): Promise<WallpaperEngineSnapshot> => {
     try {
       const selected = await options.readDirectory();
+      if (useCache) {
+        const stored = await readCached(selected);
+        if (stored !== null) return stored;
+      }
       const roots = await resolveWallpaperEngineRoots(selected);
-      return await scanWallpaperEngineProjects(roots, selected);
+      const snapshot = await scanWallpaperEngineProjects(roots, selected);
+      if (cacheStore !== null) {
+        await cacheStore.write({
+          formatVersion: 1,
+          directory: snapshot.directory,
+          projects: [...snapshot.projects],
+        });
+      }
+      return snapshot;
     } catch (error) {
       if (!(error instanceof Error)) throw error;
       return { configured: false, directory: null, projects: [] };
     }
   };
 
-  const run = (): Promise<WallpaperEngineSnapshot> => {
-    if (inflight !== null) return inflight;
-    const next = load()
+  const run = (useCache: boolean): Promise<WallpaperEngineSnapshot> => {
+    if (inflight !== null) {
+      if (useCache || inflightMode === "fresh") return inflight;
+      return inflight.then(() => run(false));
+    }
+    inflightMode = useCache ? "cache" : "fresh";
+    const next = load(useCache)
       .then((snapshot) => {
         cached = snapshot;
         return snapshot;
       })
       .finally(() => {
         inflight = null;
+        inflightMode = null;
       });
     inflight = next;
     return next;
   };
 
   const current = (): Promise<WallpaperEngineSnapshot> =>
-    cached === null ? run() : Promise.resolve(cached);
+    cached === null ? run(true) : Promise.resolve(cached);
 
   return {
     ensureLoaded: current,
-    scan: run,
+    scan: () => run(false),
     getProject: async (id) => (await current()).projects.find((project) => project.id === id),
     invalidate: () => {
       cached = null;

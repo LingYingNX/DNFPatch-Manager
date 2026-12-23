@@ -44,7 +44,9 @@ describe("appearance settings", () => {
     expect(
       within(settingsDialog).queryByRole("progressbar", { name: "更新进度" }),
     ).not.toBeInTheDocument();
-    expect(within(settingsDialog).getByText(/已检测到新版本/u)).toBeInTheDocument();
+    expect(
+      await within(settingsDialog).findByText(/已检测到新版本/u, undefined, { timeout: 4_000 }),
+    ).toBeInTheDocument();
     expect(
       settingsDialog.querySelector(".settings-update-progress-placeholder"),
     ).not.toBeInTheDocument();
@@ -166,7 +168,11 @@ describe("appearance settings", () => {
     expect(notesBox).not.toBeNull();
     if (notesBox === null) throw new Error("Release notes box is missing");
     expect(
-      within(notesBox).getByRole("heading", { level: 4, name: "更新日志" }),
+      await within(notesBox).findByRole(
+        "heading",
+        { level: 4, name: "更新日志" },
+        { timeout: 4_000 },
+      ),
     ).toBeInTheDocument();
     expect(within(notesBox).getAllByRole("list")).toHaveLength(2);
     expect(within(notesBox).getAllByRole("listitem")).toHaveLength(3);
@@ -284,7 +290,7 @@ describe("appearance settings", () => {
     try {
       render(<App api={{ ...api, update: { ...api.update, check: failingCheck } }} />);
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(0);
+        await vi.advanceTimersByTimeAsync(2_500);
       });
       expect(attempts).toBe(1);
       await act(async () => {

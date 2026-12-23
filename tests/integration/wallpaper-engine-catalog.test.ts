@@ -217,4 +217,41 @@ describe("wallpaper engine catalog", () => {
     catalog.invalidate();
     expect(await catalog.scan()).toEqual({ configured: false, directory: null, projects: [] });
   });
+
+  it("reuses the disk cache across instances and refreshes it on scan", async () => {
+    const fixture = await createFixture();
+    const cacheFile = join(fixture.root, "wallpaper-engine-cache.json");
+    const directory = fixture.workshop;
+    const first = createWallpaperEngineCatalog({
+      cacheFile,
+      readDirectory: async () => directory,
+    });
+    expect(
+      (await first.ensureLoaded()).projects.some((project) => project.id === "workshop:1001"),
+    ).toBe(true);
+
+    await writeProject(
+      join(fixture.workshop, "1006"),
+      { title: "新增视频", type: "video", file: "clip.mp4", preview: "preview.jpg" },
+      ["clip.mp4", "preview.jpg"],
+    );
+    const second = createWallpaperEngineCatalog({
+      cacheFile,
+      readDirectory: async () => directory,
+    });
+    expect(
+      (await second.ensureLoaded()).projects.some((project) => project.id === "workshop:1006"),
+    ).toBe(false);
+    expect((await second.scan()).projects.some((project) => project.id === "workshop:1006")).toBe(
+      true,
+    );
+
+    const third = createWallpaperEngineCatalog({
+      cacheFile,
+      readDirectory: async () => directory,
+    });
+    expect(
+      (await third.ensureLoaded()).projects.some((project) => project.id === "workshop:1006"),
+    ).toBe(true);
+  });
 });

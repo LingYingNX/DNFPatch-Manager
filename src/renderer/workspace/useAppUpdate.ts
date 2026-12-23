@@ -145,7 +145,10 @@ export function useAppUpdate(client: DnfApi | undefined): AppUpdate {
       attemptsLeft -= 1;
       timerId = window.setTimeout(() => void run(), 30_000);
     };
-    void run();
+    timerId = window.setTimeout(() => {
+      timerId = undefined;
+      void run();
+    }, 2_500);
     return () => {
       cancelled = true;
       if (timerId !== undefined) window.clearTimeout(timerId);

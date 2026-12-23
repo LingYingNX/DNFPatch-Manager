@@ -7,3 +7,11 @@
 @import "./operations.css";
 @import "./showcase.css";
 @import "./settings.css";
+
+/* 低配机器关闭全窗口毛玻璃，避免壁纸与模糊叠加造成滚动/悬停掉帧。 */
+html[data-performance="low"] body [class],
+html[data-performance="low"] body [class]::before,
+html[data-performance="low"] body [class]::after {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}

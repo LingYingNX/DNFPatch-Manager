@@ -27,4 +27,16 @@ describe("hashFile", () => {
     );
     await expect(hashFile(large)).resolves.toBe(createHash("sha256").update(content).digest("hex"));
   });
+
+  it("returns the same digest from the worker path", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "dnf-hash-worker-"));
+    temporaryDirectories.push(directory);
+    const file = join(directory, "worker.bin");
+    const content = Buffer.alloc(2 * 1024 * 1024, 9);
+    await writeFile(file, content);
+
+    await expect(hashFile(file, { workerThresholdBytes: 1 })).resolves.toBe(
+      createHash("sha256").update(content).digest("hex"),
+    );
+  });
 });
