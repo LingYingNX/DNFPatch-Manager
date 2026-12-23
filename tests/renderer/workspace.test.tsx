@@ -124,6 +124,55 @@ describe("Halo workspace", () => {
     expect(screen.queryByText("coat.npk")).not.toBeInTheDocument();
   });
 
+  it("keeps previous items visible while a category scan is pending", async () => {
+    const api = createFakeApi(WORKSPACE_SNAPSHOT);
+    type ScanResult = Awaited<ReturnType<typeof api.scan>>;
+    const pending = {
+      resolve: null as ((value: ScanResult) => void) | null,
+    };
+    const pendingApi = {
+      ...api,
+      scan: (request: { readonly relativePath: string }): Promise<ScanResult> => {
+        if (request.relativePath === "") return api.scan(request);
+        return new Promise<ScanResult>((resolve) => {
+          pending.resolve = resolve;
+        });
+      },
+    };
+    render(<App api={pendingApi} />);
+    await screen.findByText("coat.npk");
+
+    fireEvent.click(screen.getByRole("button", { name: "分类A" }));
+    await waitFor(() => expect(pending.resolve).not.toBeNull());
+    expect(screen.getByText("coat.npk")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "正在读取补丁库" })).not.toBeInTheDocument();
+
+    pending.resolve?.({
+      ok: true,
+      value: {
+        relativePath: "分类A",
+        patchCount: 1,
+        patches: [
+          {
+            kind: "patch",
+            name: "child.npk",
+            relativePath: "分类A\\child.npk",
+            previewRelativePath: null,
+            previewUrl: null,
+            size: 1024,
+            modifiedAt: "2026-07-18T00:00:00.000Z",
+            enabled: false,
+          },
+        ],
+        groups: [],
+        childCategories: [],
+      },
+    });
+
+    expect(await screen.findByText("child.npk")).toBeInTheDocument();
+    expect(screen.queryByText("coat.npk")).not.toBeInTheDocument();
+  });
+
   it("keeps root navigation stable and clears scan errors after recovery", async () => {
     const api = createFakeApi(WORKSPACE_SNAPSHOT);
     let childAttempts = 0;

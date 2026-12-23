@@ -86,7 +86,7 @@ test("stores patch previews beside NPK files and group previews as managed asset
       .toEqual(previewBytes);
     await expect(patch.locator(".item-preview-image")).toHaveAttribute(
       "src",
-      /^dnf-library:\/\/library\/A\.png\?v=\d+$/u,
+      /^dnf-library:\/\/library\/A\.png\?v=\d+&thumb=1$/u,
     );
     await expect
       .poll(() =>
@@ -112,7 +112,7 @@ test("stores patch previews beside NPK files and group previews as managed asset
       .toBe(1);
     await expect(group.locator(".item-preview-image")).toHaveAttribute(
       "src",
-      /^dnf-asset:\/\/preview\/[0-9a-f-]+\.png$/u,
+      /^dnf-asset:\/\/preview\/[0-9a-f-]+\.png\?thumb=1$/u,
     );
     await expect
       .poll(() =>
@@ -272,7 +272,7 @@ test("changes a patch preview from inside a virtual group", async () => {
           .locator(".item-preview-image")
           .evaluate((image) => (image instanceof HTMLImageElement ? image.naturalWidth : 0)),
       )
-      .toBe(1440);
+      .toBe(512);
     const patchShell = patch.locator("..");
     await patch.locator(".item-preview").hover();
     await patchShell.locator(".item-preview-hover-zone").dblclick();
@@ -287,7 +287,7 @@ test("changes a patch preview from inside a virtual group", async () => {
       .toBe(1200);
     await expect(patch.locator(".item-preview-image")).toHaveAttribute(
       "src",
-      /^dnf-library:\/\/library\/a\.png\?v=\d+$/u,
+      /^dnf-library:\/\/library\/a\.png\?v=\d+&thumb=1$/u,
     );
   } finally {
     await application.close();

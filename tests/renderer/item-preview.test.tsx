@@ -112,7 +112,7 @@ describe("item previews", () => {
     expect(patchShell?.querySelector(".item-preview-hover-dot")).toBeInTheDocument();
     expect(patchShell?.querySelector(".item-preview-hover-image")).toHaveAttribute(
       "src",
-      "dnf-library://library/coat.png",
+      "dnf-library://library/coat.png?thumb=1",
     );
 
     const missingPreviewCard = screen.getByRole("button", { name: "sword.npk" });

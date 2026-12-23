@@ -128,6 +128,10 @@ describe("managed image assets", () => {
       ok: true,
       value: join(previewRoot, `${assetId}.png`),
     });
+    expect(resolveManagedAssetUrl(roots, `dnf-asset://preview/${assetId}.png?thumb=1`)).toEqual({
+      ok: true,
+      value: join(previewRoot, `${assetId}.png`),
+    });
     expect(resolveManagedAssetUrl(roots, `dnf-asset://wallpaper/${assetId}.jpg`)).toEqual({
       ok: true,
       value: join(wallpaperRoot, `${assetId}.jpg`),
@@ -137,6 +141,14 @@ describe("managed image assets", () => {
       error: { code: "ASSET_URL_INVALID" },
     });
     expect(resolveManagedAssetUrl(roots, `dnf-asset://preview/folder/${assetId}.png`)).toEqual({
+      ok: false,
+      error: { code: "ASSET_URL_INVALID" },
+    });
+    expect(resolveManagedAssetUrl(roots, `dnf-asset://preview/${assetId}.png?thumb=2`)).toEqual({
+      ok: false,
+      error: { code: "ASSET_URL_INVALID" },
+    });
+    expect(resolveManagedAssetUrl(roots, `dnf-asset://wallpaper/${assetId}.jpg?thumb=1`)).toEqual({
       ok: false,
       error: { code: "ASSET_URL_INVALID" },
     });

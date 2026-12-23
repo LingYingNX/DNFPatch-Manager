@@ -102,14 +102,19 @@ export function resolveLibraryPreviewUrl(
   try {
     const url = new URL(value);
     const version = url.searchParams.get("v");
+    const thumb = url.searchParams.get("thumb");
+    const parameters = [...url.searchParams.entries()];
+    const allowedQuery =
+      (version === null || (/^\d+$/u.test(version) && url.searchParams.getAll("v").length === 1)) &&
+      (thumb === null || (thumb === "1" && url.searchParams.getAll("thumb").length === 1)) &&
+      parameters.every(([key]) => key === "v" || key === "thumb");
     if (
       url.protocol !== "dnf-library:" ||
       url.hostname !== "library" ||
       url.username !== "" ||
       url.password !== "" ||
       url.port !== "" ||
-      (url.search !== "" &&
-        (url.searchParams.size !== 1 || version === null || !/^\d+$/u.test(version))) ||
+      !allowedQuery ||
       url.hash !== ""
     ) {
       return err({ code: "LIBRARY_PREVIEW_URL_INVALID" });

@@ -57,7 +57,14 @@ export function resolveManagedAssetUrl(
 ): Result<string, ManagedImageError> {
   try {
     const url = new URL(value);
-    if (url.protocol !== "dnf-asset:" || url.search !== "" || url.hash !== "") {
+    const thumb = url.searchParams.get("thumb");
+    const allowedSearch =
+      url.search === "" ||
+      (url.hostname === "preview" &&
+        url.searchParams.size === 1 &&
+        thumb === "1" &&
+        url.searchParams.getAll("thumb").length === 1);
+    if (url.protocol !== "dnf-asset:" || !allowedSearch || url.hash !== "") {
       return err({ code: "ASSET_URL_INVALID" });
     }
     const assetName = decodeURIComponent(url.pathname.slice(1));

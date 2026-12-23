@@ -44,8 +44,13 @@ export function useWorkspace(
       const hasCurrentSnapshot = snapshotPath.current === snapshotKey;
       if (!hasCurrentSnapshot) {
         setLoading(true);
-        setSnapshot(null);
       }
+      const discardStaleSnapshot = (): void => {
+        if (!hasCurrentSnapshot) {
+          setSnapshot(null);
+          snapshotPath.current = null;
+        }
+      };
       const scanIncludeDescendants =
         scope === "all" || scope === "group"
           ? scope === "all"
@@ -62,12 +67,14 @@ export function useWorkspace(
       try {
         if (scope === "group") {
           if (groupId === undefined) {
+            discardStaleSnapshot();
             setNotice({ tone: "error", message: "补丁组不存在" });
             return false;
           }
           const result = await client.scanGroup({ groupId });
           if (sequence !== scanSequence.current) return false;
           if (!result.ok) {
+            discardStaleSnapshot();
             setNotice({ tone: "error", message: result.error.message });
             return false;
           }
@@ -97,11 +104,13 @@ export function useWorkspace(
           setNotice(null);
           return true;
         } else {
+          discardStaleSnapshot();
           setNotice({ tone: "error", message: result.error.message });
           return false;
         }
       } catch {
         if (sequence === scanSequence.current) {
+          discardStaleSnapshot();
           setNotice({ tone: "error", message: "扫描补丁库失败，磁盘内容未被修改。" });
         }
         return false;

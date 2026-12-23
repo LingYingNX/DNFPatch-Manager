@@ -27,6 +27,7 @@ import {
   type PatchToolId,
   type PatchToolPaths,
 } from "../../shared/patch-tool-catalog";
+import { previewThumbUrl } from "../../shared/preview-thumb-url";
 import {
   beginNativeWorkspaceDrag,
   encodeWorkspaceItemDrag,
@@ -759,7 +760,7 @@ export function ItemWorkspace(props: ItemWorkspaceProps): React.JSX.Element {
           </button>
         )}
       </fieldset>
-      {props.loading ? (
+      {props.loading && props.visibleItems.length === 0 ? (
         <section className="empty-state" aria-label="正在扫描补丁库">
           <div className="empty-state-content">
             <PackageOpen className="spin" size={28} />
@@ -800,6 +801,7 @@ export function ItemWorkspace(props: ItemWorkspaceProps): React.JSX.Element {
             const selected = props.selectedPaths.has(itemKey);
             const location = itemLocation(item, props.categoryPath);
             const groupDropTarget = groupDropTargetPath === itemKey;
+            const previewUrl = previewThumbUrl(item.previewUrl);
             return (
               <div
                 className="item-card-shell"
@@ -958,9 +960,9 @@ export function ItemWorkspace(props: ItemWorkspaceProps): React.JSX.Element {
                   type="button"
                 >
                   <span
-                    className={`item-preview ${item.previewUrl === null ? "item-preview-empty" : ""}`}
+                    className={`item-preview ${previewUrl === null ? "item-preview-empty" : ""}`}
                   >
-                    {item.previewUrl === null ? (
+                    {previewUrl === null ? (
                       item.kind === "group" ? (
                         <Box size={30} />
                       ) : (
@@ -972,7 +974,7 @@ export function ItemWorkspace(props: ItemWorkspaceProps): React.JSX.Element {
                         className="item-preview-image"
                         decoding="async"
                         loading="lazy"
-                        src={item.previewUrl}
+                        src={previewUrl}
                       />
                     )}
                   </span>
@@ -1033,13 +1035,13 @@ export function ItemWorkspace(props: ItemWorkspaceProps): React.JSX.Element {
                       preload="none"
                       src={hoverVideoUrl(item) ?? undefined}
                     />
-                  ) : item.previewUrl === null ? null : (
+                  ) : previewUrl === null ? null : (
                     <img
                       alt=""
                       className="item-preview-hover-image"
                       decoding="async"
                       loading="lazy"
-                      src={item.previewUrl}
+                      src={previewUrl}
                     />
                   )}
                 </span>
