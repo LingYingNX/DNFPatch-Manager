@@ -14,6 +14,22 @@ test("opens the real patch workspace with the typed desktop API", async () => {
 
   try {
     const page = await application.firstWindow();
+    await expect
+      .poll(() =>
+        application.evaluate(
+          ({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.isVisible() ?? false,
+        ),
+      )
+      .toBe(true);
+    const windowState = await application.evaluate(({ BrowserWindow }) => {
+      const window = BrowserWindow.getAllWindows()[0];
+      return {
+        backgroundColor: window?.getBackgroundColor() ?? null,
+        visible: window?.isVisible() ?? false,
+      };
+    });
+    expect(windowState.visible).toBe(true);
+    expect(windowState.backgroundColor).toBe("#151D2B");
     page.on("pageerror", (error) => pageErrors.push(error.message));
 
     const windowChrome = await application.evaluate(({ BrowserWindow, Menu }) => ({

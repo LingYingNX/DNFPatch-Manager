@@ -7,10 +7,16 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: dnf-asset: dnf-library: dnf-wallpaper:; media-src 'self' dnf-asset: dnf-library: dnf-wallpaper:; connect-src 'self' ws: dnf-asset: dnf-library: dnf-wallpaper:; frame-src dnf-wallpaper:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
     />
+    <style>
+      html,
+      body {
+        background: #151d2b;
+      }
+    </style>
     <title></title>
   </head>
   <body>
     <div id="root"></div>
-    <script type="module" src="/main.tsx"></script>
+    <script type="module" async src="/main.tsx"></script>
   </body>
 </html>

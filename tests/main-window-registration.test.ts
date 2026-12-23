@@ -5,6 +5,10 @@ const mocks = vi.hoisted(() => ({
   createDesktopSession: vi.fn(async (..._args: unknown[]) => undefined),
   requestSingleInstanceLock: vi.fn(() => true),
   setPath: vi.fn(),
+  windowEvents: [] as string[],
+  windowOnceEvents: [] as string[],
+  windowOptions: [] as unknown[],
+  readyToShowListeners: [] as (() => void)[],
   windows: [] as unknown[],
 }));
 
@@ -20,7 +24,8 @@ vi.mock("electron", () => {
       send(): void {},
     };
 
-    constructor() {
+    constructor(options: unknown) {
+      mocks.windowOptions.push(options);
       mocks.windows.push(this);
     }
 
@@ -36,11 +41,18 @@ vi.mock("electron", () => {
       return Promise.resolve();
     }
 
-    once(): void {}
+    once(event: string, listener: () => void): void {
+      mocks.windowOnceEvents.push(event);
+      if (event === "ready-to-show") mocks.readyToShowListeners.push(listener);
+    }
 
-    setPosition(): void {}
+    setPosition(): void {
+      mocks.windowEvents.push("setPosition");
+    }
 
-    show(): void {}
+    show(): void {
+      mocks.windowEvents.push("show");
+    }
 
     isMinimized(): boolean {
       return false;
@@ -103,6 +115,10 @@ describe("main window registration", () => {
     mocks.createDesktopSession.mockClear();
     mocks.requestSingleInstanceLock.mockClear();
     mocks.setPath.mockClear();
+    mocks.windowEvents.length = 0;
+    mocks.windowOnceEvents.length = 0;
+    mocks.windowOptions.length = 0;
+    mocks.readyToShowListeners.length = 0;
     mocks.windows.length = 0;
     vi.resetModules();
   });
@@ -134,5 +150,19 @@ describe("main window registration", () => {
     await import("../src/main/main");
 
     expect(mocks.requestSingleInstanceLock).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the positioned window on ready-to-show with the canvas background", async () => {
+    await import("../src/main/main");
+    await vi.waitFor(() => expect(mocks.windows).toHaveLength(1));
+
+    expect(mocks.windowOptions[0]).toMatchObject({
+      backgroundColor: "#151D2B",
+      show: false,
+    });
+    expect(mocks.windowEvents).toEqual(["setPosition"]);
+    expect(mocks.windowOnceEvents).toContain("ready-to-show");
+    for (const listener of mocks.readyToShowListeners) listener();
+    expect(mocks.windowEvents).toEqual(["setPosition", "show"]);
   });
 });

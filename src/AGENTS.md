@@ -104,6 +104,7 @@ pnpm build
 - 大列表（>24 行）由 `virtual-window.ts` 只渲染可见窗口；改 `ItemWorkspace` 时保留小列表全量 DOM 与滚动占位。
 - 扫描索引只缓存目录指纹（目录 mtime + 条目名称）匹配的快照，不检测关闭期间的原地内容修改；扫描缓存/索引键必须包含 `savedOrdersKey` 与 `groupsKey`；运行时文件变化由 `scan-cache` 的 watcher 按分类路径失效。
 - 批量安装/导入/重定位校验/禁用/回收删除统一用 `mapWithConcurrency` 做有界并发（上限 4），错误按输入顺序返回，部分失败先清理已写目标再抛出，不要改成无界 `Promise.all` 直接写盘。
+- 主窗口仍等 `ready-to-show` 显示；`index.html` 用内联 `#151d2b` 画布背景配合入口脚本 `async` 让深色首帧先绘制，避免窗口出现时闪白并提前感知启动；内联背景必须与 `tokens.css` 默认 `--color-canvas` 一致，入口挂载必须兼容 DOM 未就绪（`src/renderer/main.tsx` 等 `DOMContentLoaded` 兜底）；改动显示时机或首帧背景必须做真实截图验收。
 
 ## 视频补丁（BK2）
 
