@@ -70,19 +70,26 @@ export async function importPatches(
 
     const importCandidates: ImportCandidate[] = [];
     const duplicateRelativePaths: string[] = [];
-    for (const candidate of candidates) {
-      if (!(await pathExists(candidate.targetPath))) {
-        importCandidates.push(candidate);
-        continue;
+    const checks = await Promise.all(
+      candidates.map(async (candidate) => {
+        if (!(await pathExists(candidate.targetPath))) {
+          return { candidate, kind: "import" as const };
+        }
+        const [sourceHash, targetHash] = await Promise.all([
+          hashFile(candidate.sourcePath),
+          hashFile(candidate.targetPath),
+        ]);
+        return sourceHash === targetHash
+          ? { candidate, kind: "duplicate" as const }
+          : { candidate, kind: "conflict" as const };
+      }),
+    );
+    for (const check of checks) {
+      if (check.kind === "conflict") {
+        return err({ code: "TARGET_CONFLICT", relativePath: check.candidate.relativePath });
       }
-      const [sourceHash, targetHash] = await Promise.all([
-        hashFile(candidate.sourcePath),
-        hashFile(candidate.targetPath),
-      ]);
-      if (sourceHash !== targetHash) {
-        return err({ code: "TARGET_CONFLICT", relativePath: candidate.relativePath });
-      }
-      duplicateRelativePaths.push(candidate.relativePath);
+      if (check.kind === "import") importCandidates.push(check.candidate);
+      else duplicateRelativePaths.push(check.candidate.relativePath);
     }
 
     const steps: FileTransactionStep[] = importCandidates.map(

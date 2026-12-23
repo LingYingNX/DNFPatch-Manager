@@ -129,45 +129,60 @@ export async function prepareRelocateInstallations(
     const selectedRecords = new Set<string>();
     const nextSources = new Set<string>();
     const nextTargets = new Set<string>();
-    for (const request of requests) {
-      const records = installationRecordsForItem(
+    const entries = requests.flatMap((request) =>
+      installationRecordsForItem(
         snapshot.value.state.records,
         request.kind,
         request.fromRelativePath,
-      );
-      for (const record of records) {
-        const recordIdentity = normalizedPathKey(record.sourceRelativePath);
-        if (selectedRecords.has(recordIdentity)) {
-          return err({ code: "DUPLICATE_ITEM", relativePath: record.sourceRelativePath });
-        }
-        selectedRecords.add(recordIdentity);
-        if (!(await pathExists(record.targetPath))) {
-          return err({ code: "TARGET_MISSING", targetPath: record.targetPath });
-        }
-        if ((await hashFile(record.targetPath)) !== record.targetHash) {
-          return err({ code: "TARGET_MODIFIED", targetPath: record.targetPath });
-        }
+      ).map((record) => {
         const nextSourcePath = relocatedSourcePath(record, request);
         // 源文件内容不变，分类不变：保留原记录所在目录（根目录或 ImagePacks2/SoundPacks），只替换文件名。
         const nextTargetPath = win32.join(
           win32.dirname(record.targetPath),
           win32.basename(nextSourcePath),
         );
-        const nextSourceIdentity = normalizedPathKey(nextSourcePath);
-        const nextTargetIdentity = normalizedPathKey(nextTargetPath);
-        if (nextSources.has(nextSourceIdentity) || nextTargets.has(nextTargetIdentity)) {
-          return err({ code: "TARGET_CONFLICT", targetPath: nextTargetPath });
-        }
-        nextSources.add(nextSourceIdentity);
-        nextTargets.add(nextTargetIdentity);
-        if (nextTargetPath !== record.targetPath && (await pathExists(nextTargetPath))) {
-          return err({ code: "TARGET_CONFLICT", targetPath: nextTargetPath });
-        }
-        relocations.push({
-          record,
-          nextRecord: { ...record, sourceRelativePath: nextSourcePath, targetPath: nextTargetPath },
-        });
+        return { nextSourcePath, nextTargetPath, record };
+      }),
+    );
+    const verifications = await Promise.all(
+      entries.map(async ({ nextTargetPath, record }) => {
+        const targetExists = await pathExists(record.targetPath);
+        const targetHash = targetExists ? await hashFile(record.targetPath) : null;
+        const nextTargetExists =
+          nextTargetPath !== record.targetPath ? await pathExists(nextTargetPath) : false;
+        return { nextTargetExists, targetExists, targetHash };
+      }),
+    );
+    for (let index = 0; index < entries.length; index += 1) {
+      const entry = entries[index];
+      const verification = verifications[index];
+      if (entry === undefined || verification === undefined) continue;
+      const { nextSourcePath, nextTargetPath, record } = entry;
+      const recordIdentity = normalizedPathKey(record.sourceRelativePath);
+      if (selectedRecords.has(recordIdentity)) {
+        return err({ code: "DUPLICATE_ITEM", relativePath: record.sourceRelativePath });
       }
+      selectedRecords.add(recordIdentity);
+      if (!verification.targetExists) {
+        return err({ code: "TARGET_MISSING", targetPath: record.targetPath });
+      }
+      if (verification.targetHash !== record.targetHash) {
+        return err({ code: "TARGET_MODIFIED", targetPath: record.targetPath });
+      }
+      const nextSourceIdentity = normalizedPathKey(nextSourcePath);
+      const nextTargetIdentity = normalizedPathKey(nextTargetPath);
+      if (nextSources.has(nextSourceIdentity) || nextTargets.has(nextTargetIdentity)) {
+        return err({ code: "TARGET_CONFLICT", targetPath: nextTargetPath });
+      }
+      nextSources.add(nextSourceIdentity);
+      nextTargets.add(nextTargetIdentity);
+      if (verification.nextTargetExists) {
+        return err({ code: "TARGET_CONFLICT", targetPath: nextTargetPath });
+      }
+      relocations.push({
+        record,
+        nextRecord: { ...record, sourceRelativePath: nextSourcePath, targetPath: nextTargetPath },
+      });
     }
     if (relocations.length === 0) return ok({ updatedCount: 0, steps: [] });
 
