@@ -100,7 +100,7 @@ if (!hasSingleInstanceLock) {
           nextWindow.webContents.send(IPC_CHANNELS.bootstrapReady);
         }
       });
-      const rendererLoaded = loadRenderer(nextWindow).catch(() => undefined);
+      void loadRenderer(nextWindow).catch(() => undefined);
       try {
         await createDesktopSession({
           basePaths,
@@ -109,7 +109,6 @@ if (!hasSingleInstanceLock) {
           wallpaperEngine,
           window: nextWindow,
         });
-        await rendererLoaded;
       } finally {
         bootstrapDone = true;
         if (!nextWindow.isDestroyed()) {

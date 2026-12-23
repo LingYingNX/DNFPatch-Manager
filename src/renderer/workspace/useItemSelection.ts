@@ -59,13 +59,18 @@ export function useItemSelection(items: readonly WorkspaceItem[]) {
     setAnchorPath(next.at(-1) ?? null);
   };
 
+  const selectedItems = useMemo(
+    () => items.filter((item) => selectedPaths.has(workspaceItemKey(item))),
+    [items, selectedPaths],
+  );
+
   return {
     clearSelection: () => {
       setSelectedPaths(new Set());
       setAnchorPath(null);
     },
     selectBox,
-    selectedItems: items.filter((item) => selectedPaths.has(workspaceItemKey(item))),
+    selectedItems,
     selectedPaths,
     selectItem,
   };
