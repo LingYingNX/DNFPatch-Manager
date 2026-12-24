@@ -317,7 +317,11 @@ export function CategoryTree({
                     style={folderStyles[category.relativePath]}
                   />
                   <span>{category.name}</span>
-                  {category.patchCount === 0 ? null : (
+                  {itemDropTarget ? (
+                    <span aria-hidden="true" className="category-item-drop-hint">
+                      移到这里
+                    </span>
+                  ) : category.patchCount === 0 ? null : (
                     <span aria-hidden="true" className="category-count">
                       {category.patchCount}
                     </span>

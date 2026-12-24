@@ -4,7 +4,19 @@ import { defineConfig, externalizeDepsPlugin } from "electron-vite";
 
 export default defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin()],
+    plugins: [
+      externalizeDepsPlugin(),
+      {
+        name: "watch-inline-assets",
+        enforce: "pre",
+        load(id) {
+          const inlineSuffix = "?inline";
+          if (id.endsWith(inlineSuffix)) {
+            this.addWatchFile(id.slice(0, -inlineSuffix.length));
+          }
+        },
+      },
+    ],
     build: {
       minify: true,
       lib: {

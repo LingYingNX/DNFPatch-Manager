@@ -353,12 +353,17 @@
   background: var(--color-elevated);
 }
 
-.category-row.item-drop-target {
+.category-tree .category-row.item-drop-target {
   color: var(--color-text-primary);
-  background: color-mix(in srgb, var(--color-elevated) 82%, var(--color-primary) 18%);
-  box-shadow:
-    inset 0 0 0 var(--selection-ring-selected-width) var(--color-primary),
-    0 0 0 2px color-mix(in srgb, var(--color-primary) 30%, transparent);
+  box-shadow: inset 0 0 0 var(--selection-ring-selected-width) var(--color-primary);
+}
+
+.category-item-drop-hint {
+  flex: none;
+  margin-left: auto;
+  font-size: var(--font-xs);
+  font-weight: 600;
+  pointer-events: none;
 }
 
 .category-row.drop-after::after {

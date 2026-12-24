@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { libraryPatchBaseName, libraryPatchExtension } from "../../shared/library-patch-extensions";
+import patchDragIconUrl from "../../shared/patch-drag-icon.png?inline";
 import {
   PATCH_TOOLS,
   type PatchToolId,
@@ -973,17 +974,6 @@ export function ItemWorkspace(props: ItemWorkspaceProps): React.JSX.Element {
                       if (!selected) {
                         props.onSelect(itemKey, { range: false, toggle: false });
                       }
-                      const dragPreview =
-                        event.currentTarget.parentElement?.querySelector<HTMLElement>(
-                          ".item-drag-preview",
-                        );
-                      if (
-                        dragPreview !== null &&
-                        dragPreview !== undefined &&
-                        typeof event.dataTransfer.setDragImage === "function"
-                      ) {
-                        event.dataTransfer.setDragImage(dragPreview, 22, 22);
-                      }
                       const draggedReferences = draggedItems.map(workspaceItemReference);
                       const patchRelativePaths = draggedReferences.flatMap((reference) =>
                         reference.kind === "patch" ? [reference.relativePath] : [],
@@ -998,6 +988,17 @@ export function ItemWorkspace(props: ItemWorkspaceProps): React.JSX.Element {
                         return;
                       }
                       // 纯组卡片没有对应文件，继续用 HTML5 拖拽完成应用内移动。
+                      const dragPreview =
+                        event.currentTarget.parentElement?.querySelector<HTMLImageElement>(
+                          ".item-drag-preview",
+                        );
+                      if (dragPreview && typeof event.dataTransfer.setDragImage === "function") {
+                        event.dataTransfer.setDragImage(
+                          dragPreview,
+                          dragPreview.naturalWidth / 2,
+                          dragPreview.naturalHeight / 2,
+                        );
+                      }
                       event.dataTransfer.effectAllowed = "move";
                       event.dataTransfer.setData(
                         LIBRARY_ITEMS_DRAG_TYPE,
@@ -1146,12 +1147,14 @@ export function ItemWorkspace(props: ItemWorkspaceProps): React.JSX.Element {
                       <span className="item-date">{itemDate(item)}</span>
                     </span>
                   </button>
-                  <span aria-hidden="true" className="item-drag-preview">
-                    {item.kind === "group" ? <Box size={22} /> : <PackageOpen size={22} />}
-                    {selected && props.selectedItems.length > 1 ? (
-                      <span className="item-drag-preview-count">{props.selectedItems.length}</span>
-                    ) : null}
-                  </span>
+                  {item.kind === "group" ? (
+                    <img
+                      alt=""
+                      className="item-drag-preview"
+                      draggable={false}
+                      src={patchDragIconUrl}
+                    />
+                  ) : null}
                   <HoverPreview
                     item={item}
                     onEnterGroup={props.onEnterGroup}

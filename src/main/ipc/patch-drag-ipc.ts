@@ -7,17 +7,16 @@ import {
   StartPatchDragRequestSchema,
 } from "../../shared/ipc-contracts";
 import { isLibraryPatchPath } from "../../shared/library-patch-extensions";
+import patchDragIconUrl from "../../shared/patch-drag-icon.png?inline";
 import type { LibraryRoot } from "../app-paths";
 import { apiError } from "./api-result";
 
-/** 32x32 蓝色 PNG：`webContents.startDrag` 的拖动图标必须是非空 NativeImage，否则拖拽直接失败。 */
-const DRAG_ICON_DATA_URL =
-  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAL0lEQVR4nO3OIQEAAAgDMHoSgeiEgBg3E/OrntukEhAQEBAQEBAQEBAQEBAQSAcenDTAl78xezcAAAAASUVORK5CYII=";
-
+/** 透明拖拽图标 PNG：`webContents.startDrag` 的拖动图标必须是非空 NativeImage，否则拖拽直接失败。 */
+// shortcut: 透明留白占满 Chromium 的 150px 拖图宽度以隐藏路径，Electron 支持隐藏标签后移除留白。
 let cachedDragIcon: ReturnType<typeof nativeImage.createFromDataURL> | null = null;
 
 function dragIcon(): ReturnType<typeof nativeImage.createFromDataURL> {
-  cachedDragIcon ??= nativeImage.createFromDataURL(DRAG_ICON_DATA_URL);
+  cachedDragIcon ??= nativeImage.createFromDataURL(patchDragIconUrl);
   return cachedDragIcon;
 }
 

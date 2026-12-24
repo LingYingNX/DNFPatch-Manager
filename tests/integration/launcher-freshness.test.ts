@@ -75,4 +75,13 @@ describe("launcher freshness check", () => {
     await rm(out);
     expect(runFreshness(root)).toBe(2);
   });
+
+  it("reports stale when a tracked image asset is newer than out", async () => {
+    const { root } = await createFixture();
+    const asset = join(root, "src", "patch-drag-icon.png");
+    await writeFile(asset, "png");
+    await utimes(asset, new Date("2026-12-23T00:05:00.000Z"), new Date("2026-12-23T00:05:00.000Z"));
+
+    expect(runFreshness(root)).toBe(1);
+  });
 });

@@ -3,7 +3,7 @@ import { extname, join } from "node:path";
 
 const root = process.env["DNF_PROJECT_ROOT"] ?? process.cwd();
 const output = join(root, "out", "main", "main.js");
-const sourceExtensions = new Set([".ts", ".tsx", ".css", ".html", ".json"]);
+const sourceExtensions = new Set([".ts", ".tsx", ".css", ".html", ".json", ".png", ".svg"]);
 
 async function newestSourceMtime(directory) {
   let newest = 0;

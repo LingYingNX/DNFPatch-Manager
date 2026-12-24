@@ -9,7 +9,7 @@ import { IPC_CHANNELS } from "../../src/shared/ipc-contracts";
 const electronMocks = vi.hoisted(() => ({
   handlers: new Map<string, (...args: unknown[]) => Promise<unknown>>(),
   startDrag: vi.fn(),
-  createFromDataURL: vi.fn(() => ({ empty: false })),
+  createFromDataURL: vi.fn((_dataUrl: string) => ({ empty: false })),
 }));
 
 vi.mock("electron", () => ({
@@ -74,6 +74,10 @@ describe("patch drag IPC", () => {
       }),
     ).resolves.toEqual({ ok: true, value: { started: true } });
 
+    const [iconUrl] = electronMocks.createFromDataURL.mock.calls[0] ?? [];
+    expect(iconUrl).toMatch(/^data:image\/png;base64,/u);
+    const png = Buffer.from(iconUrl?.split(",")[1] ?? "", "base64");
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([150, 36]);
     expect(electronMocks.startDrag).toHaveBeenCalledWith({
       file: join(paths.libraryRoot, "分类A", "coat.npk"),
       files: [join(paths.libraryRoot, "分类A", "coat.npk"), join(paths.libraryRoot, "bgm.bk2")],

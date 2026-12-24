@@ -257,37 +257,7 @@
   position: fixed;
   top: -10000px;
   left: -10000px;
-  display: inline-flex;
-  width: var(--size-lg);
-  height: var(--size-lg);
-  box-sizing: border-box;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--color-primary);
-  border-radius: var(--radius-control);
-  color: var(--color-primary-hover);
-  background: var(--color-elevated);
-  box-shadow: 0 5px 14px rgba(0, 0, 0, 0.28);
   pointer-events: none;
-}
-
-.item-drag-preview-count {
-  position: absolute;
-  right: -7px;
-  bottom: -7px;
-  display: grid;
-  min-width: 18px;
-  height: 20px;
-  box-sizing: border-box;
-  place-items: center;
-  padding: 0 4px;
-  border: 1px solid var(--color-surface);
-  border-radius: var(--radius-pill);
-  color: var(--color-text-primary);
-  background: var(--color-primary);
-  font-size: var(--font-xs);
-  font-weight: 700;
-  line-height: 1;
 }
 
 .item-card[data-enabled="true"] .item-preview {

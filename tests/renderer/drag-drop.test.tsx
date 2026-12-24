@@ -328,18 +328,19 @@ describe("workspace drag and drop", () => {
     ]);
   });
 
-  it("uses a compact icon as the native drag preview", async () => {
-    // Given: a visible patch card with the browser drag surface available.
+  it("uses a text-free icon as the group drag preview", async () => {
+    // Given: a visible group card with the browser drag surface available.
     render(<App api={createFakeApi(WORKSPACE_SNAPSHOT)} />);
-    const coat = await screen.findByRole("button", { name: "coat.npk" });
+    const group = await screen.findByRole("button", { name: "套装" });
     const dataTransfer = transfer();
 
     // When: the user starts dragging the card.
-    fireEvent.dragStart(coat, { dataTransfer });
+    fireEvent.dragStart(group, { dataTransfer });
 
     // Then: the drag image is a compact preview element, not the complete card.
     expect(dataTransfer.getDragImage()).toHaveClass("item-drag-preview");
-    expect(dataTransfer.getDragImage()).not.toBe(coat);
+    expect(dataTransfer.getDragImage()).toBeInstanceOf(HTMLImageElement);
+    expect(dataTransfer.getDragImage()).toHaveAttribute("alt", "");
   });
 
   it("shows and clears a category target while a patch card is dragged over it", async () => {
@@ -352,10 +353,12 @@ describe("workspace drag and drop", () => {
     fireEvent.dragOver(category, { dataTransfer });
 
     expect(category).toHaveAttribute("data-item-drop-target", "true");
+    expect(category).toHaveTextContent("移到这里");
 
     fireEvent.dragLeave(category, { dataTransfer, relatedTarget: document.body });
 
     expect(category).not.toHaveAttribute("data-item-drop-target");
+    expect(category).not.toHaveTextContent("移到这里");
   });
 
   it("starts a native file drag with the selected patch paths", async () => {
@@ -381,6 +384,7 @@ describe("workspace drag and drop", () => {
     expect(notCanceled).toBe(false);
     await waitFor(() => expect(requests).toEqual([{ relativePaths: ["coat.npk", "sword.npk"] }]));
     expect(dataTransfer.getData(LIBRARY_ITEMS_DRAG_TYPE)).toBe("");
+    expect(dataTransfer.getDragImage()).toBeNull();
   });
 
   it("keeps the HTML5 drag payload for a group card without patch files", async () => {
