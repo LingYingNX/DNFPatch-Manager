@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>DNF 补丁管理器</title>
-<meta name="description" content="DNF 补丁管理器：Windows 桌面工具，整理本地 .npk 补丁——导入扫描、树状分类、封面预览、一键启用 / 禁用。当前版本 1.3.3。" />
+<meta name="description" content="DNF 补丁管理器：Windows 桌面工具，整理本地 .npk 补丁——导入扫描、树状分类、封面预览、一键启用 / 禁用。" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet" />
@@ -211,6 +211,14 @@ section { padding: var(--space-6) 0; }
 .tl-list { list-style: none; display: grid; gap: 7px; }
 .tl-list li { display: flex; gap: 10px; color: var(--fg); font-size: 14px; line-height: 1.6; }
 .tl-list li::before { content: "—"; color: var(--accent); flex: none; }
+.release-notes { line-height: 1.65; overflow-wrap: anywhere; }
+.release-notes > :first-child { margin-top: 0; }
+.release-notes > :last-child { margin-bottom: 0; }
+.release-notes :is(h2, h3, h4) { margin: 1em 0 0.4em; color: var(--accent-soft); font-size: 1.05em; }
+.release-notes :is(ul, ol) { padding-inline-start: 1.4em; }
+.release-notes li + li { margin-top: 0.3em; }
+.release-notes a { text-decoration: underline; }
+.release-notes img { max-width: 100%; }
 .tl-foot { margin-top: var(--space-3); }
 .tl-foot .btn { display: inline-flex; }
 
@@ -283,7 +291,7 @@ footer.site {
         <path d="M12 1.5 14.6 8.2 21.5 8.6 16.2 13 18.2 19.8 12 15.9 5.8 19.8 7.8 13 2.5 8.6 9.4 8.2Z" fill="url(#lg)"/>
       </svg>
       <b>DNF 补丁管理器</b>
-      <span class="ver">v1.3.3</span>
+      <span class="ver" data-release-version hidden></span>
     </a>
     <button class="menu-btn" id="menuBtn" aria-expanded="false" aria-controls="navLinks" aria-label="打开菜单">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
@@ -309,7 +317,7 @@ footer.site {
 <section class="hero">
   <div class="container hero-inner">
     <div class="copy">
-      <span class="hero-badge" data-reveal><span class="dot" aria-hidden="true"></span>v1.3.3 · 2026-12</span>
+      <span class="hero-badge" data-reveal><span class="dot" aria-hidden="true"></span><span data-release-badge>最新发布</span></span>
       <h1 data-reveal data-reveal-delay="1">DNF 补丁管理器</h1>
       <p class="byline" data-reveal data-reveal-delay="1">作者 · <b>铃音奈绪</b></p>
       <p class="sub" data-reveal data-reveal-delay="2">
@@ -320,7 +328,7 @@ footer.site {
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>
           蓝奏云下载
         </a>
-        <a class="btn btn-ghost" href="https://github.com/LingYingNX/DNFPatch-Manager/releases/latest/download/dnf-patch-manager-1.3.3-setup.exe">
+        <a class="btn btn-ghost" data-release-download href="https://github.com/LingYingNX/DNFPatch-Manager/releases/latest">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 20h16"/></svg>
           GitHub 下载
         </a>
@@ -329,7 +337,7 @@ footer.site {
           GitHub 仓库
         </a>
       </div>
-      <p class="dl-hint" data-reveal data-reveal-delay="3">两个渠道为同一安装包，任选其一。蓝奏云提取码：<code>b9lx</code></p>
+      <p class="dl-hint" data-reveal data-reveal-delay="3">蓝奏云提取码：<code>b9lx</code></p>
       <div class="hero-meta" data-reveal data-reveal-delay="4">
         <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8"/></svg>Windows 10 / 11 · x64</span>
         <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"/></svg>自动更新</span>
@@ -387,10 +395,19 @@ footer.site {
   <div class="container">
     <h2 class="sec-title" data-reveal><span class="idx">02</span>更新</h2>
     <div class="timeline" data-reveal data-reveal-delay="1">
-      <article class="tl-item is-current">
+      <article class="tl-item is-current" id="latest-release">
+        <div class="tl-head">
+          <span class="v" data-release-version>最新发布</span>
+          <span class="date" data-release-date></span>
+        </div>
+        <div class="tl-card release-notes" data-release-notes>
+          <p><a href="https://github.com/LingYingNX/DNFPatch-Manager/releases/latest">在 GitHub 查看最新发布和更新日志</a></p>
+        </div>
+      </article>
+
+      <article class="tl-item">
         <div class="tl-head">
           <span class="v">v1.3.3</span>
-          <span class="tag">当前版本</span>
           <span class="date">2026-12-20</span>
         </div>
         <div class="tl-card">
@@ -729,7 +746,7 @@ footer.site {
         <a href="#features">功能</a>
         <a href="#changelog">更新</a>
         <a href="https://wwbox.lanzoul.com/b0j1nvnle" target="_blank" rel="noopener noreferrer">蓝奏云下载</a>
-        <a href="https://github.com/LingYingNX/DNFPatch-Manager/releases/latest/download/dnf-patch-manager-1.3.3-setup.exe">GitHub 下载</a>
+        <a data-release-download href="https://github.com/LingYingNX/DNFPatch-Manager/releases/latest">GitHub 下载</a>
         <a href="https://github.com/LingYingNX/DNFPatch-Manager" target="_blank" rel="noopener noreferrer">GitHub</a>
         <a href="https://github.com/LingYingNX/DNFPatch-Manager/issues" target="_blank" rel="noopener noreferrer">反馈</a>
       </nav>
@@ -742,6 +759,7 @@ footer.site {
 </footer>
 </div>
 
+<script src="latest-release.js" defer></script>
 <script>
 (function () {
   "use strict";
